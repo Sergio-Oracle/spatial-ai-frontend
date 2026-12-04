@@ -3,7 +3,7 @@
 Interface spatiale pilotée par les mains : gestes (MediaPipe), scène 3D (Three.js), multi-écrans, hologrammes.
 Projet de l'Université Numérique Cheikh Hamidou Kane. Dépôt compagnon : `spatial-ai-backend`.
 
-**Licence : à définir.** Tant qu'aucune licence n'est ajoutée, tous les droits sont réservés à l'auteur (le code est visible, pas réutilisable).
+**Licence : [MIT](LICENSE)** — logiciel libre : chacun peut utiliser, modifier et redistribuer ce code, y compris commercialement.
 
 ## État : phase 1 (en cours)
 
@@ -54,3 +54,7 @@ Avec un certificat auto-signé, le navigateur affiche un avertissement à accept
 - `src/three/` — scène et objets.
 - `src/main.ts` — caméra, MediaPipe, mesures.
 - `scripts/setup-assets.mjs` — (lancé par `npm install`) copie le WASM et télécharge le modèle `hand_landmarker.task` dans `public/` ; modèle MediaPipe Hand Landmarker (Google, licence Apache-2.0).
+
+## Composants tiers
+
+Three.js (MIT) et MediaPipe Tasks Vision (Apache-2.0) sont installés par npm. Le modèle `hand_landmarker.task` (Google, Apache-2.0) n'est pas redistribué dans ce dépôt : `npm install` le télécharge.
