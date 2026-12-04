@@ -1,0 +1,37 @@
+# SPATIAL AI — frontend
+
+Interface spatiale pilotée par les mains : gestes (MediaPipe), scène 3D (Three.js), multi-écrans, hologrammes.
+Projet de l'Université Numérique Cheikh Hamidou Kane. Dépôt compagnon : `spatial-ai-backend`.
+
+**Licence : à définir.** Tant qu'aucune licence n'est ajoutée, tous les droits sont réservés à l'auteur (le code est visible, pas réutilisable).
+
+## État : phase 0 — preuve de faisabilité
+
+Pince le pouce et l'index sur le cube, déplace la main, ouvre les doigts pour le lâcher. Le HUD affiche
+les FPS, le temps d'inférence et la latence image→rendu. Cibles : ≥ 25 FPS, < 100 ms.
+
+La vidéo ne quitte jamais le navigateur ; le modèle et le WASM sont servis localement (aucun CDN).
+
+## Lancer
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # tests du moteur gestuel
+npm run build
+```
+
+La caméra n'est autorisée que sur `https` ou `http://localhost`. Si le serveur de dev tourne sur une autre machine :
+
+```bash
+ssh -L 5173:localhost:5173 utilisateur@serveur   # puis ouvrir http://localhost:5173 sur ton poste
+```
+
+L'inférence s'exécute dans **ton** navigateur : les mesures reflètent donc ton matériel, pas celui du serveur.
+
+## Structure
+
+- `src/gesture-engine/` — points de main → événements (`pinch.start/move/end`, `hand.move`, `hand.lost`). Indépendant du rendu et de MediaPipe. Pincement normalisé par la taille de la main, hystérésis, filtre One Euro, anti-parasites, délai de grâce.
+- `src/three/` — scène et objets.
+- `src/main.ts` — caméra, MediaPipe, mesures.
+- `scripts/setup-assets.mjs` — (lancé par `npm install`) copie le WASM et télécharge le modèle `hand_landmarker.task` dans `public/` ; modèle MediaPipe Hand Landmarker (Google, licence Apache-2.0).
