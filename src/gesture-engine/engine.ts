@@ -17,6 +17,8 @@ export interface EngineOptions {
   refHandSize: number;
   /** Bornes du facteur d'échelle à deux mains. */
   scaleRange: [number, number];
+  /** Balayage : fenêtre de temps (ms), course minimale (fraction de la largeur de la zone de contrôle), délai entre deux balayages (ms). */
+  swipe: { windowMs: number; minTravel: number; cooldownMs: number };
 }
 
 export const DEFAULT_OPTIONS: EngineOptions = {
@@ -27,6 +29,7 @@ export const DEFAULT_OPTIONS: EngineOptions = {
   box: { x0: 0.12, x1: 0.88, y0: 0.1, y1: 0.8 },
   refHandSize: 0.2,
   scaleRange: [0.25, 4],
+  swipe: { windowMs: 350, minTravel: 0.4, cooldownMs: 800 },
 };
 
 interface HandState {
@@ -37,6 +40,9 @@ interface HandState {
   poseCount: number;
   fx: OneEuroFilter;
   fy: OneEuroFilter;
+  /** Positions récentes du centre de la paume, uniquement tant que la main reste ouverte. */
+  palm: Array<{ t: number; x: number; y: number }>;
+  lastSwipe: number;
   lastSeen: number;
   last: { x: number; y: number; depth: number; confidence: number };
 }
@@ -132,6 +138,17 @@ export class GestureEngine {
           events.push({ type: "pose.change", ...base, pose: cand });
         }
       }
+
+      // Balayage : paume ouverte qui traverse rapidement la zone de contrôle, surtout à l'horizontale.
+      if (cand === "open_palm") {
+        const pm = lm[LM.MIDDLE_MCP];
+        st.palm.push({ t, x: 1 - clamp01((pm.x - x0) / (x1 - x0)), y: clamp01((pm.y - y0) / (y1 - y0)) });
+        while (st.palm.length && t - st.palm[0].t > this.opt.swipe.windowMs) st.palm.shift();
+        const swipe = this.detectSwipe(st, t);
+        if (swipe) events.push({ type: swipe, ...base });
+      } else {
+        st.palm.length = 0;
+      }
       this.debug.push({ hand: f.hand, ratio, pinching: st.pinching, pose: st.pose });
     }
 
@@ -146,6 +163,22 @@ export class GestureEngine {
 
     this.updateTwoHands(events, t);
     return events;
+  }
+
+  private detectSwipe(st: HandState, t: number): "swipe.left" | "swipe.right" | null {
+    const { minTravel, cooldownMs } = this.opt.swipe;
+    if (st.palm.length < 3 || t - st.lastSwipe < cooldownMs) return null;
+    const a = st.palm[0];
+    const b = st.palm[st.palm.length - 1];
+    const { x0, x1, y0, y1 } = this.opt.box;
+    const dx = b.x - a.x;
+    // Course verticale en unités physiques, comparée à la course horizontale : on exige un geste franchement horizontal.
+    const horiz = Math.abs(dx) * (x1 - x0) * this.aspect;
+    const vert = Math.abs(b.y - a.y) * (y1 - y0);
+    if (Math.abs(dx) < minTravel || vert > 0.6 * horiz) return null;
+    st.lastSwipe = t;
+    st.palm.length = 0;
+    return dx > 0 ? "swipe.right" : "swipe.left";
   }
 
   /** Distance et angle entre les deux curseurs, en unités physiques (pas en fractions de boîte). */
@@ -205,6 +238,8 @@ export class GestureEngine {
         poseCount: 0,
         fx: new OneEuroFilter(),
         fy: new OneEuroFilter(),
+        palm: [],
+        lastSwipe: -Infinity,
         lastSeen: t,
         last: { x: 0.5, y: 0.5, depth: 1, confidence: 0 },
       };

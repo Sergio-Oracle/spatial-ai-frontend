@@ -127,3 +127,41 @@ describe("geste à deux mains", () => {
     expect(ev.map((e) => e.type)).toContain("two.end");
   });
 });
+
+describe("balayage", () => {
+  /** Paume ouverte dont le centre passe de cx0 à cx1 en `n` images de 33 ms. */
+  const sweep = (cx0: number, cx1: number, n: number, dy = 0, pose: [boolean, boolean, boolean, boolean] = [true, true, true, true]) => {
+    const eng = new GestureEngine();
+    const out: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const k = n > 1 ? i / (n - 1) : 0;
+      eng.update([posed(pose, cx0 + (cx1 - cx0) * k, 0.4 + dy * k)], 33 * (i + 1), 1).forEach((e) => e.type.startsWith("swipe") && out.push(e.type));
+    }
+    return out;
+  };
+
+  it("main qui va vers la droite de l'écran → swipe.right (miroir : x caméra décroissant)", () => {
+    expect(sweep(0.7, 0.3, 8)).toEqual(["swipe.right"]);
+  });
+  it("main qui va vers la gauche de l'écran → swipe.left", () => {
+    expect(sweep(0.3, 0.7, 8)).toEqual(["swipe.left"]);
+  });
+  it("ignore un mouvement lent ou trop court", () => {
+    expect(sweep(0.55, 0.45, 8)).toEqual([]); // course trop faible
+    expect(sweep(0.7, 0.3, 30)).toEqual([]); // trop lent : sort de la fenêtre de 350 ms
+  });
+  it("ignore un geste surtout vertical", () => {
+    expect(sweep(0.6, 0.4, 8, 0.3)).toEqual([]);
+  });
+  it("ignore une main qui n'est pas une paume ouverte", () => {
+    expect(sweep(0.7, 0.3, 8, 0, [false, false, false, false])).toEqual([]);
+  });
+  it("un seul balayage même si la main continue (délai de repos)", () => {
+    const eng = new GestureEngine();
+    const out: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      eng.update([posed([true, true, true, true], 0.85 - i * 0.04, 0.4)], 33 * (i + 1), 1).forEach((e) => e.type.startsWith("swipe") && out.push(e.type));
+    }
+    expect(out).toEqual(["swipe.right"]);
+  });
+});

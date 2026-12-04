@@ -1,24 +1,41 @@
 import * as THREE from "three";
+import type { Pageable, SceneObject } from "../objects/types";
 
-export interface Grab {
+interface Home {
+  position: THREE.Vector3;
+  scale: number;
+  rotZ: number;
+}
+interface Grab {
   hand: string;
-  /** Décalage entre le point saisi et le centre du cube, dans le plan z=0. */
+  obj: SceneObject;
+  /** Décalage entre le point saisi et le centre de l'objet, dans le plan z=0. */
+  offset: THREE.Vector3;
+}
+interface Two {
+  obj: SceneObject;
+  baseScale: number;
+  baseRotZ: number;
   offset: THREE.Vector3;
 }
 
-/** Scène 3D minimale : un cube saisissable et un curseur par main. */
+/** Marge (unités monde) autour d'un objet où la visée compte encore : la main n'est jamais parfaitement précise. */
+const AIM_TOLERANCE = 0.15;
+
+/** Scène 3D : une liste d'objets de tout type, saisissables à une ou deux mains, et un curseur par main. */
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
-  readonly cube: THREE.Group;
+  private readonly objects: SceneObject[] = [];
+  private readonly homes = new Map<string, Home>();
   private readonly cursors = new Map<string, THREE.Mesh>();
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  private readonly box = new THREE.Box3();
   private grab: Grab | null = null;
-  private two: { baseScale: number; baseRotZ: number; offset: THREE.Vector3 } | null = null;
-  private hover = false;
-  private readonly edgeMat = new THREE.LineBasicMaterial({ color: 0x5ee0d0 });
+  private two: Two | null = null;
+  private hover: SceneObject | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -31,19 +48,64 @@ export class Stage {
     grid.position.z = -0.6;
     this.scene.add(grid);
 
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const body = new THREE.Mesh(
-      geo,
-      new THREE.MeshBasicMaterial({ color: 0x17b3a3, transparent: true, opacity: 0.18 }),
-    );
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), this.edgeMat);
-    this.cube = new THREE.Group();
-    this.cube.add(body, edges);
-    this.scene.add(this.cube);
-
     this.resize();
     addEventListener("resize", () => this.resize());
   }
+
+  // ---- objets -------------------------------------------------------------------------------
+
+  add(obj: SceneObject): void {
+    // Chaque nouvel objet est légèrement plus en avant : il passe devant les précédents et est visé en premier.
+    obj.root.position.set(0, 0, this.objects.length * 0.02);
+    this.homes.set(obj.id, { position: obj.root.position.clone(), scale: 1, rotZ: 0 });
+    this.objects.push(obj);
+    this.scene.add(obj.root);
+  }
+
+  remove(id: string): void {
+    const i = this.objects.findIndex((o) => o.id === id);
+    if (i < 0) return;
+    const [obj] = this.objects.splice(i, 1);
+    if (this.grab?.obj === obj) this.grab = null;
+    if (this.two?.obj === obj) this.two = null;
+    if (this.hover === obj) this.hover = null;
+    this.scene.remove(obj.root);
+    this.homes.delete(id);
+    obj.dispose();
+  }
+
+  clear(): void {
+    for (const o of [...this.objects]) this.remove(o.id);
+  }
+
+  list(): readonly SceneObject[] {
+    return this.objects;
+  }
+
+  /** Le contenu à pages le plus récent : cible des balayages et des flèches du clavier. */
+  pageable(): { obj: SceneObject; pages: Pageable } | null {
+    for (let i = this.objects.length - 1; i >= 0; i--) {
+      const pages = this.objects[i].pages;
+      if (pages) return { obj: this.objects[i], pages };
+    }
+    return null;
+  }
+
+  /** Remet tous les objets à leur place, leur taille et leur inclinaison d'origine. */
+  resetAll(): void {
+    this.grab = null;
+    this.two = null;
+    for (const o of this.objects) {
+      const h = this.homes.get(o.id)!;
+      o.root.position.copy(h.position);
+      o.root.scale.setScalar(h.scale);
+      o.root.rotation.z = h.rotZ;
+      o.setState("idle");
+    }
+    this.hover = null;
+  }
+
+  // ---- visée et curseurs --------------------------------------------------------------------
 
   private resize(): void {
     const w = innerWidth;
@@ -58,6 +120,15 @@ export class Stage {
     this.ray.setFromCamera(new THREE.Vector2(x * 2 - 1, -(y * 2 - 1)), this.camera);
     const p = new THREE.Vector3();
     return this.ray.ray.intersectPlane(this.plane, p) ? p : null;
+  }
+
+  /** Objet visé en `p` : le plus récent d'abord, avec une marge de tolérance. */
+  private pick(p: THREE.Vector3): SceneObject | null {
+    for (let i = this.objects.length - 1; i >= 0; i--) {
+      this.box.setFromObject(this.objects[i].root).expandByScalar(AIM_TOLERANCE);
+      if (p.x >= this.box.min.x && p.x <= this.box.max.x && p.y >= this.box.min.y && p.y <= this.box.max.y) return this.objects[i];
+    }
+    return null;
   }
 
   private cursor(hand: string): THREE.Mesh {
@@ -75,81 +146,42 @@ export class Stage {
     if (!p) return;
     const c = this.cursor(hand);
     c.position.copy(p);
-    c.position.z = 0.05;
+    c.position.z = 0.5;
     (c.material as THREE.MeshBasicMaterial).color.set(pinching ? 0xffffff : 0xf0b24a);
     c.scale.setScalar(pinching ? 0.7 : 1);
     if (this.grab?.hand === hand) {
-      this.cube.position.copy(p).sub(this.grab.offset);
-    } else if (!this.grab) {
-      this.setHover(this.hits(p));
+      this.grab.obj.root.position.x = p.x - this.grab.offset.x;
+      this.grab.obj.root.position.y = p.y - this.grab.offset.y;
+    } else if (!this.grab && !this.two) {
+      this.setHover(this.pick(p));
     }
   }
 
-  private hits(p: THREE.Vector3): boolean {
-    const half = 0.5 * this.cube.scale.x + 0.15; // petite tolérance de visée
-    return Math.abs(p.x - this.cube.position.x) <= half && Math.abs(p.y - this.cube.position.y) <= half;
+  private setHover(obj: SceneObject | null): void {
+    if (obj === this.hover) return;
+    this.hover?.setState("idle");
+    this.hover = obj;
+    obj?.setState("hover");
   }
 
-  private setHover(on: boolean): void {
-    if (on === this.hover) return;
-    this.hover = on;
-    this.edgeMat.color.set(on ? 0xffffff : 0x5ee0d0);
-  }
+  // ---- saisie à une main --------------------------------------------------------------------
 
-  /** Tente de saisir le cube. Renvoie vrai si le pincement a eu lieu sur l'objet. */
+  /** Tente de saisir l'objet visé. Renvoie vrai si le pincement a eu lieu sur un objet. */
   tryGrab(hand: string, x: number, y: number): boolean {
-    if (this.grab) return false;
+    if (this.grab || this.two) return false;
     const p = this.planePoint(x, y);
-    if (!p || !this.hits(p)) return false;
-    this.grab = { hand, offset: p.clone().sub(this.cube.position) };
-    this.edgeMat.color.set(0xf0b24a);
+    const obj = p && this.pick(p);
+    if (!p || !obj) return false;
+    this.hover = null;
+    this.grab = { hand, obj, offset: p.clone().sub(obj.root.position) };
+    obj.setState("active");
     return true;
   }
 
   release(hand: string): void {
     if (this.grab?.hand !== hand) return;
+    this.grab.obj.setState("idle");
     this.grab = null;
-    this.setHover(false);
-    this.edgeMat.color.set(0x5ee0d0);
-  }
-
-  /** Début du geste à deux mains. Vrai si le cube est visé, ou déjà saisi par une des deux mains. */
-  beginTwoHand(x: number, y: number): boolean {
-    const p = this.planePoint(x, y);
-    if (!p || (!this.grab && !this.hits(p))) return false;
-    this.grab = null;
-    this.two = {
-      baseScale: this.cube.scale.x,
-      baseRotZ: this.cube.rotation.z,
-      offset: p.clone().sub(this.cube.position),
-    };
-    this.edgeMat.color.set(0xf0b24a);
-    return true;
-  }
-
-  /** `scale` relatif au début, `rotation` cumulée en radians (sens horaire à l'écran positif). */
-  updateTwoHand(x: number, y: number, scale: number, rotation: number): void {
-    if (!this.two) return;
-    const p = this.planePoint(x, y);
-    if (p) this.cube.position.copy(p).sub(this.two.offset);
-    this.cube.scale.setScalar(this.two.baseScale * scale);
-    this.cube.rotation.z = this.two.baseRotZ - rotation; // z de Three.js : antihoraire positif
-  }
-
-  endTwoHand(): void {
-    if (!this.two) return;
-    this.two = null;
-    this.edgeMat.color.set(0x5ee0d0);
-  }
-
-  /** Remet le cube dans son état initial (poing maintenu). */
-  resetCube(): void {
-    this.grab = null;
-    this.two = null;
-    this.cube.position.set(0, 0, 0);
-    this.cube.scale.setScalar(1);
-    this.cube.rotation.set(0, this.cube.rotation.y, 0);
-    this.edgeMat.color.set(0x5ee0d0);
   }
 
   removeCursor(hand: string): void {
@@ -161,6 +193,47 @@ export class Stage {
     this.release(hand);
   }
 
+  // ---- saisie à deux mains ------------------------------------------------------------------
+
+  /** Début du geste à deux mains. Vrai si un objet est visé, ou déjà saisi par une des deux mains. */
+  beginTwoHand(x: number, y: number): boolean {
+    const p = this.planePoint(x, y);
+    if (!p) return false;
+    const obj = this.grab?.obj ?? this.pick(p);
+    if (!obj) return false;
+    this.grab = null;
+    this.hover = null;
+    this.two = {
+      obj,
+      baseScale: obj.root.scale.x,
+      baseRotZ: obj.root.rotation.z,
+      offset: p.clone().sub(obj.root.position),
+    };
+    obj.setState("active");
+    return true;
+  }
+
+  /** `scale` relatif au début, `rotation` cumulée en radians (sens horaire à l'écran positif). */
+  updateTwoHand(x: number, y: number, scale: number, rotation: number): void {
+    if (!this.two) return;
+    const { obj, baseScale, baseRotZ, offset } = this.two;
+    const p = this.planePoint(x, y);
+    if (p) {
+      obj.root.position.x = p.x - offset.x;
+      obj.root.position.y = p.y - offset.y;
+    }
+    obj.root.scale.setScalar(baseScale * scale);
+    obj.root.rotation.z = baseRotZ - rotation; // z de Three.js : antihoraire positif
+  }
+
+  endTwoHand(): void {
+    if (!this.two) return;
+    this.two.obj.setState("idle");
+    this.two = null;
+  }
+
+  // ---- état et rendu ------------------------------------------------------------------------
+
   get grabbed(): boolean {
     return this.grab !== null;
   }
@@ -169,12 +242,16 @@ export class Stage {
     return this.two !== null;
   }
 
-  get scaleNow(): number {
-    return this.cube.scale.x;
+  /** Échelle de l'objet manipulé en ce moment, sinon de l'objet visé, sinon du dernier ajouté. */
+  get focusScale(): number | null {
+    const o = this.two?.obj ?? this.grab?.obj ?? this.hover ?? this.objects[this.objects.length - 1];
+    return o ? o.root.scale.x : null;
   }
 
   render(): void {
-    this.cube.rotation.y += this.grab || this.two ? 0 : 0.004;
+    for (const o of this.objects) {
+      if (o.spins && o !== this.grab?.obj && o !== this.two?.obj) o.root.rotation.y += 0.004;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }

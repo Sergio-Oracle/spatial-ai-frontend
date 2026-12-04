@@ -9,7 +9,8 @@ Projet de l'Université Numérique Cheikh Hamidou Kane. Dépôt compagnon : `spa
 
 - **Phase 0 (validée)** : pincer le cube avec une main et le déplacer.
 - **Phase 1, lot 1** : deux mains pincées sur le cube = agrandir/réduire (écartement) et tourner (angle entre les mains) ; poses stabilisées (paume ouverte, poing, index pointé) ; poing tenu 0,6 s = réinitialiser le cube.
-- À venir : balayage (changer de diapositive), calibration de la zone de contrôle, cas d'usage « cours piloté par gestes ».
+- **Phase 1, lot 2** : socle générique d'objets. Un PDF (panneau 3D, page par balayage de la paume ouverte ou flèches du clavier) et un modèle 3D `.glb` se manipulent comme le cube. Ouverture par les boutons ou par glisser-déposer ; les fichiers restent dans le navigateur.
+- À venir : rotation 3D libre, calibration de la zone de contrôle. Couverture par discipline (physique, chimie, archéologie, informatique, robotique, télécoms, bâtiment) : voir [docs/cas-d-usage.md](docs/cas-d-usage.md).
 
 Le HUD affiche les FPS, le temps d'inférence, la latence image→rendu et le mode de calcul. Cibles : ≥ 25 FPS, < 100 ms.
 
@@ -51,10 +52,12 @@ Avec un certificat auto-signé, le navigateur affiche un avertissement à accept
 ## Structure
 
 - `src/gesture-engine/` — points de main → événements (`pinch.*`, `hand.move`, `hand.lost`, `pose.change`, `two.start/move/end`). Indépendant du rendu et de MediaPipe. Pincement normalisé par la taille de la main, hystérésis, filtre One Euro, anti-parasites, délai de grâce.
-- `src/three/` — scène et objets.
+- `src/three/` — scène : une liste d'objets de tout type, saisissables à une ou deux mains.
+- `src/objects/` — types de contenu (`SceneObject`) : cube de test, PDF (`pdfjs-dist`), modèle glTF.
+- `src/ui/` — barre d'outils et chargement de fichiers.
 - `src/main.ts` — caméra, MediaPipe, mesures.
 - `scripts/setup-assets.mjs` — (lancé par `npm install`) copie le WASM et télécharge le modèle `hand_landmarker.task` dans `public/` ; modèle MediaPipe Hand Landmarker (Google, licence Apache-2.0).
 
 ## Composants tiers
 
-Three.js (MIT) et MediaPipe Tasks Vision (Apache-2.0) sont installés par npm. Le modèle `hand_landmarker.task` (Google, Apache-2.0) n'est pas redistribué dans ce dépôt : `npm install` le télécharge.
+Three.js (MIT), MediaPipe Tasks Vision (Apache-2.0) et pdf.js (Apache-2.0) sont installés par npm. Le modèle `hand_landmarker.task` (Google, Apache-2.0) n'est pas redistribué dans ce dépôt : `npm install` le télécharge.

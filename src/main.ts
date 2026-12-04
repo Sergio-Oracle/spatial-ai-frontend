@@ -1,6 +1,8 @@
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { GestureEngine, type HandFrame } from "./gesture-engine";
+import { createCube } from "./objects/cube";
 import { Stage } from "./three/stage";
+import { setupToolbar } from "./ui/toolbar";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>("video");
@@ -11,6 +13,8 @@ const goBtn = $<HTMLButtonElement>("go");
 
 const stage = new Stage($<HTMLCanvasElement>("scene"));
 const engine = new GestureEngine();
+stage.add(createCube());
+setupToolbar(stage);
 
 /** Moyenne glissante simple pour des mesures lisibles. */
 class Avg {
@@ -70,6 +74,12 @@ function drawHands(hands: HandFrame[]) {
   }
 }
 
+function objectsLine(): string {
+  const list = stage.list();
+  if (!list.length) return "aucun";
+  return list.map((o) => (o.pages ? `${o.name} (page ${o.pages.page}/${o.pages.count})` : o.name)).join(", ");
+}
+
 function updateHud() {
   const budget = e2eMs.mean;
   const ok = (good: boolean) => (good ? "" : ' class="warn"');
@@ -80,8 +90,8 @@ function updateHud() {
     `Latence image→rendu (${latencyKind}) : <span${ok(budget <= 100)}>${budget.toFixed(0)} ms</span> (cible &lt; 100)`,
     `Calcul : <b>${usedDelegate}</b> · caméra ${camInfo}`,
     `Mains : ${lastDebug}`,
-    `Cube : ${stage.twoHanded ? "<b>deux mains</b>" : stage.grabbed ? "<b>saisi</b>" : "libre"} · échelle ${stage.scaleNow.toFixed(2)}`,
-    `<span style="color:#7d93a5">Pince : saisir · deux mains pincées : taille + rotation · poing 0,6 s : réinitialiser</span>`,
+    `Objets : ${objectsLine()} · ${stage.twoHanded ? "<b>deux mains</b>" : stage.grabbed ? "<b>saisi</b>" : "libre"}${stage.focusScale === null ? "" : ` · échelle ${stage.focusScale.toFixed(2)}`}`,
+    `<span style="color:#7d93a5">Pince : saisir · deux mains : taille + rotation · paume qui balaie : page · poing 0,6 s : tout remettre</span>`,
   ].join("<br>");
 }
 
@@ -98,12 +108,24 @@ function handlePose(hand: string, pose: string) {
     fistTimers.set(
       hand,
       window.setTimeout(() => {
-        if (!stage.grabbed && !stage.twoHanded) stage.resetCube();
+        if (!stage.grabbed && !stage.twoHanded) stage.resetAll();
         fistTimers.delete(hand);
       }, FIST_HOLD_MS),
     );
   }
 }
+
+function changePage(dir: 1 | -1) {
+  const target = stage.pageable();
+  if (!target) return;
+  if (dir === 1) target.pages.next();
+  else target.pages.prev();
+}
+
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") changePage(1);
+  if (e.key === "ArrowLeft") changePage(-1);
+});
 
 function handle(hands: HandFrame[], t: number) {
   const aspect = video.videoWidth / video.videoHeight;
@@ -118,6 +140,11 @@ function handle(hands: HandFrame[], t: number) {
     }
     if (e.type === "pose.change") {
       handlePose(e.hand, e.pose!);
+      continue;
+    }
+    if (e.type === "swipe.left" || e.type === "swipe.right") {
+      // Main qui va vers la gauche de l'écran : page suivante, comme on tourne une page.
+      changePage(e.type === "swipe.left" ? 1 : -1);
       continue;
     }
     if (e.type === "two.start") {

@@ -20,16 +20,29 @@
       #start button { background: #17b3a3; color: #04201d; border: 0; border-radius: 6px; padding: 12px 22px; font-size: 15px; font-weight: 600; cursor: pointer; }
       #start p { max-width: 520px; color: #9db3c4; }
       #msg { color: #f0b24a; min-height: 1.4em; }
+      #toolbar { position: fixed; top: 12px; right: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; gap: 6px; z-index: 20; }
+      #toolbar button { background: rgba(8, 18, 26, .85); color: #d7e3ee; border: 1px solid #1f3a4d; border-radius: 6px; padding: 7px 12px; font: 13px system-ui, sans-serif; cursor: pointer; }
+      #toolbar button:hover { border-color: #17b3a3; color: #fff; }
+      #toast { position: fixed; top: 54px; right: 12px; z-index: 20; max-width: 560px; padding: 8px 14px; border-radius: 6px; background: rgba(8, 18, 26, .92); border: 1px solid #1f3a4d; font-size: 13px; display: none; }
+      #toast.show { display: block; }
+      #toast.err { border-color: #f0b24a; color: #f0b24a; }
     </style>
   </head>
   <body>
     <canvas id="scene"></canvas>
+    <div id="toolbar">
+      <button id="btn-pdf">Ouvrir un PDF</button>
+      <button id="btn-glb">Ouvrir un modèle 3D (.glb)</button>
+      <button id="btn-cube">Cube de test</button>
+      <button id="btn-clear">Tout retirer</button>
+    </div>
+    <div id="toast"></div>
     <div id="cam"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
     <div id="hud">Chargement…</div>
     <div id="start">
       <div>
         <h1>SPATIAL AI — Phase 1</h1>
-        <p>Pince le pouce et l’index sur le cube pour le saisir. Avec deux mains pincées : agrandir, réduire, tourner. Poing tenu 0,6 s : réinitialiser. La vidéo reste dans ton navigateur : rien n'est envoyé.</p>
+        <p>Ouvre un PDF de cours ou un modèle 3D (ou glisse-le sur la page). Pince pour saisir un objet ; à deux mains pincées : agrandir, réduire, tourner ; paume ouverte qui balaie : changer de page ; poing tenu 0,6 s : tout remettre en place. La vidéo reste dans ton navigateur : rien n'est envoyé.</p>
         <p id="msg"></p>
         <button id="go">Activer la caméra</button>
       </div>

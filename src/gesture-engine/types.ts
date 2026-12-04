@@ -20,6 +20,8 @@ export type GestureEventType =
   | "pinch.move"
   | "pinch.end"
   | "pose.change"
+  | "swipe.left"
+  | "swipe.right"
   | "two.start"
   | "two.move"
   | "two.end";

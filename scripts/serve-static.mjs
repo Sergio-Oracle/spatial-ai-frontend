@@ -9,11 +9,11 @@ import { gzipSync } from "node:zlib";
 const ROOT = resolve(process.env.ROOT ?? "dist");
 const PORT = Number(process.env.PORT ?? 8443);
 const TYPES = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".wasm": "application/wasm", ".task": "application/octet-stream",
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".map": "application/json",
 };
-const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".wasm", ".task", ".svg", ".map"]);
+const COMPRESSIBLE = new Set([".html", ".js", ".mjs", ".css", ".json", ".wasm", ".task", ".svg", ".map"]);
 
 /** Charge tout en mémoire au démarrage (la build fait quelques dizaines de Mo) : aucune lecture disque par requête. */
 const files = new Map();
