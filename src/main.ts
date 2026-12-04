@@ -74,14 +74,35 @@ function updateHud() {
   const budget = e2eMs.mean;
   const ok = (good: boolean) => (good ? "" : ' class="warn"');
   hud.innerHTML = [
-    `<b>SPATIAL AI</b> · phase 0`,
+    `<b>SPATIAL AI</b> · phase 1`,
     `FPS détection : <span${ok(fps >= 25)}>${fps.toFixed(0)}</span> (cible ≥ 25)`,
     `Inférence : <span${ok(inferMs.mean <= 30)}>${inferMs.mean.toFixed(1)} ms</span> (max ${inferMs.max.toFixed(0)})`,
     `Latence image→rendu (${latencyKind}) : <span${ok(budget <= 100)}>${budget.toFixed(0)} ms</span> (cible &lt; 100)`,
     `Calcul : <b>${usedDelegate}</b> · caméra ${camInfo}`,
     `Mains : ${lastDebug}`,
-    `Cube : ${stage.grabbed ? "<b>saisi</b>" : "libre"}`,
+    `Cube : ${stage.twoHanded ? "<b>deux mains</b>" : stage.grabbed ? "<b>saisi</b>" : "libre"} · échelle ${stage.scaleNow.toFixed(2)}`,
+    `<span style="color:#7d93a5">Pince : saisir · deux mains pincées : taille + rotation · poing 0,6 s : réinitialiser</span>`,
   ].join("<br>");
+}
+
+/** Poing tenu 0,6 s (une main, pas de saisie en cours) : le cube revient à son état initial. */
+const FIST_HOLD_MS = 600;
+const fistTimers = new Map<string, number>();
+const poses = new Map<string, string>();
+
+function handlePose(hand: string, pose: string) {
+  poses.set(hand, pose);
+  clearTimeout(fistTimers.get(hand));
+  fistTimers.delete(hand);
+  if (pose === "fist") {
+    fistTimers.set(
+      hand,
+      window.setTimeout(() => {
+        if (!stage.grabbed && !stage.twoHanded) stage.resetCube();
+        fistTimers.delete(hand);
+      }, FIST_HOLD_MS),
+    );
+  }
 }
 
 function handle(hands: HandFrame[], t: number) {
@@ -90,6 +111,25 @@ function handle(hands: HandFrame[], t: number) {
   for (const e of events) {
     if (e.type === "hand.lost") {
       stage.removeCursor(e.hand);
+      poses.delete(e.hand);
+      clearTimeout(fistTimers.get(e.hand));
+      fistTimers.delete(e.hand);
+      continue;
+    }
+    if (e.type === "pose.change") {
+      handlePose(e.hand, e.pose!);
+      continue;
+    }
+    if (e.type === "two.start") {
+      stage.beginTwoHand(e.x, e.y);
+      continue;
+    }
+    if (e.type === "two.move") {
+      stage.updateTwoHand(e.x, e.y, e.scale!, e.rotation!);
+      continue;
+    }
+    if (e.type === "two.end") {
+      stage.endTwoHand();
       continue;
     }
     stage.moveCursor(e.hand, e.x, e.y, e.type !== "pinch.end");
@@ -97,7 +137,7 @@ function handle(hands: HandFrame[], t: number) {
     if (e.type === "pinch.end") stage.release(e.hand);
   }
   lastDebug = engine.debug.length
-    ? engine.debug.map((d) => `${d.hand} ${d.ratio.toFixed(2)}${d.pinching ? " ✊" : ""}`).join(" | ")
+    ? engine.debug.map((d) => `${d.hand} ${d.ratio.toFixed(2)} ${d.pose}`).join(" | ")
     : "aucune";
 }
 

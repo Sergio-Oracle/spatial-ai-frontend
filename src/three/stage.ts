@@ -16,6 +16,7 @@ export class Stage {
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   private grab: Grab | null = null;
+  private two: { baseScale: number; baseRotZ: number; offset: THREE.Vector3 } | null = null;
   private hover = false;
   private readonly edgeMat = new THREE.LineBasicMaterial({ color: 0x5ee0d0 });
 
@@ -112,6 +113,45 @@ export class Stage {
     this.edgeMat.color.set(0x5ee0d0);
   }
 
+  /** Début du geste à deux mains. Vrai si le cube est visé, ou déjà saisi par une des deux mains. */
+  beginTwoHand(x: number, y: number): boolean {
+    const p = this.planePoint(x, y);
+    if (!p || (!this.grab && !this.hits(p))) return false;
+    this.grab = null;
+    this.two = {
+      baseScale: this.cube.scale.x,
+      baseRotZ: this.cube.rotation.z,
+      offset: p.clone().sub(this.cube.position),
+    };
+    this.edgeMat.color.set(0xf0b24a);
+    return true;
+  }
+
+  /** `scale` relatif au début, `rotation` cumulée en radians (sens horaire à l'écran positif). */
+  updateTwoHand(x: number, y: number, scale: number, rotation: number): void {
+    if (!this.two) return;
+    const p = this.planePoint(x, y);
+    if (p) this.cube.position.copy(p).sub(this.two.offset);
+    this.cube.scale.setScalar(this.two.baseScale * scale);
+    this.cube.rotation.z = this.two.baseRotZ - rotation; // z de Three.js : antihoraire positif
+  }
+
+  endTwoHand(): void {
+    if (!this.two) return;
+    this.two = null;
+    this.edgeMat.color.set(0x5ee0d0);
+  }
+
+  /** Remet le cube dans son état initial (poing maintenu). */
+  resetCube(): void {
+    this.grab = null;
+    this.two = null;
+    this.cube.position.set(0, 0, 0);
+    this.cube.scale.setScalar(1);
+    this.cube.rotation.set(0, this.cube.rotation.y, 0);
+    this.edgeMat.color.set(0x5ee0d0);
+  }
+
   removeCursor(hand: string): void {
     const c = this.cursors.get(hand);
     if (c) {
@@ -125,8 +165,16 @@ export class Stage {
     return this.grab !== null;
   }
 
+  get twoHanded(): boolean {
+    return this.two !== null;
+  }
+
+  get scaleNow(): number {
+    return this.cube.scale.x;
+  }
+
   render(): void {
-    this.cube.rotation.y += this.grab ? 0 : 0.004;
+    this.cube.rotation.y += this.grab || this.two ? 0 : 0.004;
     this.renderer.render(this.scene, this.camera);
   }
 }

@@ -13,7 +13,19 @@ export interface HandFrame {
   score: number;
 }
 
-export type GestureEventType = "hand.move" | "pinch.start" | "pinch.move" | "pinch.end" | "hand.lost";
+export type GestureEventType =
+  | "hand.move"
+  | "hand.lost"
+  | "pinch.start"
+  | "pinch.move"
+  | "pinch.end"
+  | "pose.change"
+  | "two.start"
+  | "two.move"
+  | "two.end";
+
+/** Pose statique d'une main. `pinch` a priorité sur les autres. */
+export type Pose = "open_palm" | "fist" | "point" | "pinch" | "other";
 
 /** Événement normalisé : le moteur 3D ne dépend jamais de MediaPipe. */
 export interface GestureEvent {
@@ -26,6 +38,12 @@ export interface GestureEvent {
   depth: number;
   confidence: number;
   timestamp: number;
+  /** `pose.change` : la nouvelle pose stabilisée. */
+  pose?: Pose;
+  /** `two.*` : facteur d'échelle relatif au début du geste à deux mains (1 = inchangé). */
+  scale?: number;
+  /** `two.*` : rotation cumulée en radians depuis le début, positive dans le sens horaire à l'écran. */
+  rotation?: number;
 }
 
 /** Indices des points MediaPipe utilisés. */
@@ -33,6 +51,13 @@ export const LM = {
   WRIST: 0,
   THUMB_TIP: 4,
   INDEX_MCP: 5,
+  INDEX_PIP: 6,
   INDEX_TIP: 8,
   MIDDLE_MCP: 9,
+  MIDDLE_PIP: 10,
+  MIDDLE_TIP: 12,
+  RING_PIP: 14,
+  RING_TIP: 16,
+  PINKY_PIP: 18,
+  PINKY_TIP: 20,
 } as const;

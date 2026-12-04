@@ -1,56 +1,80 @@
 import { OneEuroFilter } from "./oneEuro";
 import { DEFAULT_PINCH, handSize, nextPinchState, pinchRatio, type PinchThresholds } from "./pinch";
-import { LM, type GestureEvent, type HandFrame } from "./types";
+import { classifyPose } from "./pose";
+import { LM, type GestureEvent, type HandFrame, type Pose } from "./types";
 
 export interface EngineOptions {
   pinch: PinchThresholds;
   /** Images consécutives en pincement avant de déclencher `pinch.start` (anti-parasites). */
   startFrames: number;
+  /** Images consécutives identiques avant de changer de pose (anti-clignotement). */
+  poseFrames: number;
   /** Délai (ms) avant de considérer qu'une main disparue a lâché l'objet. */
   lostGraceMs: number;
   /** Zone de la caméra utilisée comme surface de contrôle (évite de tendre le bras jusqu'aux bords). */
   box: { x0: number; x1: number; y0: number; y1: number };
   /** Taille de main de référence (en hauteur d'image) pour la profondeur relative. */
   refHandSize: number;
+  /** Bornes du facteur d'échelle à deux mains. */
+  scaleRange: [number, number];
 }
 
 export const DEFAULT_OPTIONS: EngineOptions = {
   pinch: DEFAULT_PINCH,
   startFrames: 2,
+  poseFrames: 5,
   lostGraceMs: 200,
   box: { x0: 0.12, x1: 0.88, y0: 0.1, y1: 0.8 },
   refHandSize: 0.2,
+  scaleRange: [0.25, 4],
 };
 
 interface HandState {
   pinching: boolean;
   below: number;
+  pose: Pose;
+  poseCand: Pose;
+  poseCount: number;
   fx: OneEuroFilter;
   fy: OneEuroFilter;
   lastSeen: number;
   last: { x: number; y: number; depth: number; confidence: number };
 }
 
+interface TwoState {
+  hands: [string, string];
+  d0: number;
+  prevAngle: number;
+  rotation: number;
+}
+
 export interface FrameDebug {
   hand: string;
   ratio: number;
   pinching: boolean;
+  pose: Pose;
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Ramène un angle dans ]-π, π]. */
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
- * Transforme les points de main en événements de pincement stables.
+ * Transforme les points de main en événements stables : pincement, poses, geste à deux mains.
  * Aucune dépendance au rendu 3D ni à MediaPipe : seulement des points en entrée.
  */
 export class GestureEngine {
   private readonly hands = new Map<string, HandState>();
+  private two: TwoState | null = null;
+  private aspect = 1;
   readonly debug: FrameDebug[] = [];
 
   constructor(private readonly opt: EngineOptions = DEFAULT_OPTIONS) {}
 
   /** `aspect` = largeur / hauteur de l'image vidéo. `t` en ms. */
   update(frames: HandFrame[], t: number, aspect: number): GestureEvent[] {
+    this.aspect = aspect;
     const events: GestureEvent[] = [];
     this.debug.length = 0;
     const seen = new Set<string>();
@@ -90,7 +114,25 @@ export class GestureEngine {
       } else {
         events.push({ type: "hand.move", ...base });
       }
-      this.debug.push({ hand: f.hand, ratio, pinching: st.pinching });
+
+      // Pose stabilisée : ne change qu'après `poseFrames` images identiques.
+      const cand = classifyPose(lm, aspect, st.pinching);
+      if (cand === st.pose) {
+        st.poseCand = cand;
+        st.poseCount = 0;
+      } else {
+        if (cand !== st.poseCand) {
+          st.poseCand = cand;
+          st.poseCount = 0;
+        }
+        st.poseCount++;
+        if (st.poseCount >= this.opt.poseFrames) {
+          st.pose = cand;
+          st.poseCount = 0;
+          events.push({ type: "pose.change", ...base, pose: cand });
+        }
+      }
+      this.debug.push({ hand: f.hand, ratio, pinching: st.pinching, pose: st.pose });
     }
 
     // Mains disparues : relâche après le délai de grâce, puis oublie la main.
@@ -101,7 +143,55 @@ export class GestureEngine {
       events.push({ type: "hand.lost", ...base });
       this.hands.delete(hand);
     }
+
+    this.updateTwoHands(events, t);
     return events;
+  }
+
+  /** Distance et angle entre les deux curseurs, en unités physiques (pas en fractions de boîte). */
+  private geometry(a: HandState, b: HandState): { d: number; angle: number; cx: number; cy: number } {
+    const { x0, x1, y0, y1 } = this.opt.box;
+    const dx = (b.last.x - a.last.x) * (x1 - x0) * this.aspect;
+    const dy = (b.last.y - a.last.y) * (y1 - y0);
+    return { d: Math.hypot(dx, dy), angle: Math.atan2(dy, dx), cx: (a.last.x + b.last.x) / 2, cy: (a.last.y + b.last.y) / 2 };
+  }
+
+  private updateTwoHands(events: GestureEvent[], t: number): void {
+    const pinching = [...this.hands].filter(([, s]) => s.pinching).map(([h]) => h).sort();
+
+    if (this.two) {
+      const [ha, hb] = this.two.hands;
+      const a = this.hands.get(ha);
+      const b = this.hands.get(hb);
+      if (!a || !b || !a.pinching || !b.pinching) {
+        const ref = a ?? b;
+        const g = a && b ? this.geometry(a, b) : { cx: ref?.last.x ?? 0.5, cy: ref?.last.y ?? 0.5, d: this.two.d0, angle: 0 };
+        events.push({
+          type: "two.end", hand: `${ha}+${hb}`, x: g.cx, y: g.cy, depth: 1, confidence: 1, timestamp: t,
+          scale: clamp(g.d / this.two.d0, ...this.opt.scaleRange), rotation: this.two.rotation,
+        });
+        this.two = null;
+        return;
+      }
+      const g = this.geometry(a, b);
+      this.two.rotation += wrap(g.angle - this.two.prevAngle); // cumul continu, sans saut à ±π
+      this.two.prevAngle = g.angle;
+      events.push({
+        type: "two.move", hand: `${ha}+${hb}`, x: g.cx, y: g.cy, depth: 1, confidence: Math.min(a.last.confidence, b.last.confidence),
+        timestamp: t, scale: clamp(g.d / this.two.d0, ...this.opt.scaleRange), rotation: this.two.rotation,
+      });
+      return;
+    }
+
+    if (pinching.length >= 2) {
+      const [ha, hb] = pinching;
+      const g = this.geometry(this.hands.get(ha)!, this.hands.get(hb)!);
+      if (g.d < 1e-3) return; // deux mains confondues : référence inutilisable
+      this.two = { hands: [ha, hb], d0: g.d, prevAngle: g.angle, rotation: 0 };
+      events.push({
+        type: "two.start", hand: `${ha}+${hb}`, x: g.cx, y: g.cy, depth: 1, confidence: 1, timestamp: t, scale: 1, rotation: 0,
+      });
+    }
   }
 
   private stateFor(hand: string, t: number): HandState {
@@ -110,6 +200,9 @@ export class GestureEngine {
       st = {
         pinching: false,
         below: 0,
+        pose: "other",
+        poseCand: "other",
+        poseCount: 0,
         fx: new OneEuroFilter(),
         fy: new OneEuroFilter(),
         lastSeen: t,

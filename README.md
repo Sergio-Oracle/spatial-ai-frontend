@@ -5,10 +5,13 @@ Projet de l'Université Numérique Cheikh Hamidou Kane. Dépôt compagnon : `spa
 
 **Licence : à définir.** Tant qu'aucune licence n'est ajoutée, tous les droits sont réservés à l'auteur (le code est visible, pas réutilisable).
 
-## État : phase 0 — preuve de faisabilité
+## État : phase 1 (en cours)
 
-Pince le pouce et l'index sur le cube, déplace la main, ouvre les doigts pour le lâcher. Le HUD affiche
-les FPS, le temps d'inférence et la latence image→rendu. Cibles : ≥ 25 FPS, < 100 ms.
+- **Phase 0 (validée)** : pincer le cube avec une main et le déplacer.
+- **Phase 1, lot 1** : deux mains pincées sur le cube = agrandir/réduire (écartement) et tourner (angle entre les mains) ; poses stabilisées (paume ouverte, poing, index pointé) ; poing tenu 0,6 s = réinitialiser le cube.
+- À venir : balayage (changer de diapositive), calibration de la zone de contrôle, cas d'usage « cours piloté par gestes ».
+
+Le HUD affiche les FPS, le temps d'inférence, la latence image→rendu et le mode de calcul. Cibles : ≥ 25 FPS, < 100 ms.
 
 La vidéo ne quitte jamais le navigateur ; le modèle et le WASM sont servis localement (aucun CDN).
 
@@ -47,7 +50,7 @@ Avec un certificat auto-signé, le navigateur affiche un avertissement à accept
 
 ## Structure
 
-- `src/gesture-engine/` — points de main → événements (`pinch.start/move/end`, `hand.move`, `hand.lost`). Indépendant du rendu et de MediaPipe. Pincement normalisé par la taille de la main, hystérésis, filtre One Euro, anti-parasites, délai de grâce.
+- `src/gesture-engine/` — points de main → événements (`pinch.*`, `hand.move`, `hand.lost`, `pose.change`, `two.start/move/end`). Indépendant du rendu et de MediaPipe. Pincement normalisé par la taille de la main, hystérésis, filtre One Euro, anti-parasites, délai de grâce.
 - `src/three/` — scène et objets.
 - `src/main.ts` — caméra, MediaPipe, mesures.
 - `scripts/setup-assets.mjs` — (lancé par `npm install`) copie le WASM et télécharge le modèle `hand_landmarker.task` dans `public/` ; modèle MediaPipe Hand Landmarker (Google, licence Apache-2.0).

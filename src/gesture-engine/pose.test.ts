@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { classifyPose, GestureEngine, type GestureEvent, type HandFrame, type Landmark } from "./index";
+
+/** Main synthétique : `f` = [index, majeur, annulaire, auriculaire] tendus ou repliés. Pouce loin de l'index (pas de pincement). */
+function posed(f: [boolean, boolean, boolean, boolean], cx = 0.5, cy = 0.4, label = "Right"): HandFrame {
+  const lm: Landmark[] = Array.from({ length: 21 }, () => ({ x: cx, y: cy + 0.2, z: 0 }));
+  lm[0] = { x: cx, y: cy + 0.4, z: 0 }; // poignet
+  lm[9] = { x: cx, y: cy + 0.2, z: 0 }; // base du majeur : taille de main 0.2
+  const cols: Array<[number, number, number]> = [
+    [6, 8, -0.03], [10, 12, -0.01], [14, 16, 0.01], [18, 20, 0.03],
+  ]; // [pip, tip, décalage x]
+  cols.forEach(([pip, tip, dx], i) => {
+    lm[pip] = { x: cx + dx, y: cy + 0.12, z: 0 };
+    lm[tip] = { x: cx + dx, y: f[i] ? cy : cy + 0.2, z: 0 }; // tendu : plus loin du poignet que le pip
+  });
+  lm[4] = { x: cx - 0.15, y: cy + 0.2, z: 0 }; // pouce écarté
+  return { hand: label, landmarks: lm, score: 0.95 };
+}
+
+describe("classifyPose", () => {
+  it("reconnaît paume ouverte, poing, index pointé", () => {
+    expect(classifyPose(posed([true, true, true, true]).landmarks, 1, false)).toBe("open_palm");
+    expect(classifyPose(posed([false, false, false, false]).landmarks, 1, false)).toBe("fist");
+    expect(classifyPose(posed([true, false, false, false]).landmarks, 1, false)).toBe("point");
+    expect(classifyPose(posed([true, true, false, false]).landmarks, 1, false)).toBe("other");
+  });
+  it("le pincement a priorité", () => {
+    expect(classifyPose(posed([true, true, true, true]).landmarks, 1, true)).toBe("pinch");
+  });
+  it("ne dépend pas de l'orientation de la main (main tournée de 90°)", () => {
+    const h = posed([true, true, true, true]);
+    h.landmarks.forEach((p) => {
+      const x = p.x - 0.5;
+      const y = p.y - 0.6;
+      p.x = 0.5 - y;
+      p.y = 0.6 + x;
+    });
+    expect(classifyPose(h.landmarks, 1, false)).toBe("open_palm");
+  });
+});
+
+describe("pose stabilisée", () => {
+  const poses = (frames: HandFrame[][]) => {
+    const eng = new GestureEngine();
+    const out: string[] = [];
+    frames.forEach((fr, i) => eng.update(fr, 33 * (i + 1), 1).forEach((e) => e.type === "pose.change" && out.push(e.pose!)));
+    return out;
+  };
+  const rep = (h: HandFrame, n: number) => Array.from({ length: n }, () => [h]);
+
+  it("n'émet qu'après 5 images identiques", () => {
+    expect(poses(rep(posed([true, true, true, true]), 4))).toEqual([]);
+    expect(poses(rep(posed([true, true, true, true]), 5))).toEqual(["open_palm"]);
+  });
+  it("ignore un clignotement d'une image", () => {
+    const open = posed([true, true, true, true]);
+    const fist = posed([false, false, false, false]);
+    expect(poses([...rep(open, 6), [fist], ...rep(open, 6)])).toEqual(["open_palm"]);
+  });
+  it("enchaîne paume → poing", () => {
+    expect(poses([...rep(posed([true, true, true, true]), 6), ...rep(posed([false, false, false, false]), 6)])).toEqual([
+      "open_palm",
+      "fist",
+    ]);
+  });
+});
+
+describe("geste à deux mains", () => {
+  /** Deux mains pincées ; cx/cy = position caméra du pincement. Left à droite de l'image = à gauche de l'écran (miroir). */
+  const pair = (l: [number, number], r: [number, number]): HandFrame[] => {
+    const h = (cx: number, cy: number, label: string): HandFrame => {
+      const lm: Landmark[] = Array.from({ length: 21 }, () => ({ x: cx, y: cy, z: 0 }));
+      lm[0] = { x: cx, y: cy + 0.4, z: 0 };
+      lm[9] = { x: cx, y: cy + 0.2, z: 0 };
+      lm[4] = { x: cx - 0.015, y: cy, z: 0 };
+      lm[8] = { x: cx + 0.015, y: cy, z: 0 };
+      return { hand: label, landmarks: lm, score: 0.95 };
+    };
+    return [h(l[0], l[1], "Left"), h(r[0], r[1], "Right")];
+  };
+  const run = (steps: Array<[HandFrame[], number]>) => {
+    const eng = new GestureEngine();
+    const ev: GestureEvent[] = [];
+    let t = 0;
+    for (const [fr, n] of steps) for (let i = 0; i < n; i++) ev.push(...eng.update(fr, (t += 33), 1));
+    return ev.filter((e) => e.type.startsWith("two."));
+  };
+
+  it("démarre quand les deux mains pincent, et pas avec une seule", () => {
+    const one = pair([0.7, 0.4], [0.3, 0.4]);
+    one[1] = { ...one[1], landmarks: one[1].landmarks.map((p, i) => (i === 4 ? { ...p, x: p.x - 0.3 } : p)) }; // pouce écarté
+    expect(run([[one, 6]])).toEqual([]);
+    const ev = run([[pair([0.7, 0.4], [0.3, 0.4]), 6]]);
+    expect(ev[0].type).toBe("two.start");
+    expect(ev[0].scale).toBe(1);
+  });
+
+  it("l'échelle suit l'écartement des mains", () => {
+    const ev = run([[pair([0.6, 0.4], [0.4, 0.4]), 6], [pair([0.7, 0.4], [0.3, 0.4]), 40]]);
+    const last = ev[ev.length - 1];
+    expect(last.type).toBe("two.move");
+    expect(last.scale!).toBeGreaterThan(1.8);
+    expect(last.scale!).toBeLessThan(2.2);
+    const shrink = run([[pair([0.7, 0.4], [0.3, 0.4]), 6], [pair([0.6, 0.4], [0.4, 0.4]), 40]]);
+    expect(shrink[shrink.length - 1].scale!).toBeLessThan(0.6);
+  });
+
+  it("la rotation est positive dans le sens horaire et reste continue", () => {
+    // main droite (à droite de l'écran) qui descend : le vecteur gauche→droite tourne dans le sens horaire
+    const ev = run([[pair([0.7, 0.4], [0.3, 0.4]), 6], [pair([0.7, 0.4], [0.3, 0.6]), 40]]);
+    const rot = ev[ev.length - 1].rotation!;
+    expect(rot).toBeGreaterThan(0.4);
+    expect(rot).toBeLessThan(0.9);
+  });
+
+  it("pas de saut de rotation quand le vecteur passe par ±π", () => {
+    // Left à droite de l'image puis déplacée : l'angle initial vaut π ou -π selon le signe de dy
+    const ev = run([[pair([0.3, 0.4], [0.7, 0.4]), 6], [pair([0.3, 0.38], [0.7, 0.42]), 10]]);
+    const rots = ev.filter((e) => e.type === "two.move").map((e) => e.rotation!);
+    expect(Math.max(...rots.map(Math.abs))).toBeLessThan(0.5);
+  });
+
+  it("se termine quand une main relâche", () => {
+    const open = pair([0.7, 0.4], [0.3, 0.4]);
+    open[1] = { ...open[1], landmarks: open[1].landmarks.map((p, i) => (i === 4 ? { ...p, x: p.x - 0.3 } : p)) };
+    const ev = run([[pair([0.7, 0.4], [0.3, 0.4]), 6], [open, 2]]);
+    expect(ev.map((e) => e.type)).toContain("two.end");
+  });
+});
