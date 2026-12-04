@@ -35,6 +35,15 @@ let fpsT = performance.now();
 let lastDebug = "—";
 let latencyKind = "estimée";
 
+// Réglages de comparaison par l'adresse : ?res=360|480|720 et ?delegate=cpu|gpu
+const params = new URLSearchParams(location.search);
+const RES = { "360": [640, 360], "480": [640, 480], "720": [1280, 720] } as const;
+const resKey = (params.get("res") ?? "720") as keyof typeof RES;
+const [reqW, reqH] = RES[resKey] ?? RES["720"];
+const wantDelegate = params.get("delegate") === "cpu" ? "CPU" : "GPU";
+let usedDelegate: "GPU" | "CPU" = wantDelegate;
+let camInfo = "—";
+
 const CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
   [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
@@ -69,6 +78,7 @@ function updateHud() {
     `FPS détection : <span${ok(fps >= 25)}>${fps.toFixed(0)}</span> (cible ≥ 25)`,
     `Inférence : <span${ok(inferMs.mean <= 30)}>${inferMs.mean.toFixed(1)} ms</span> (max ${inferMs.max.toFixed(0)})`,
     `Latence image→rendu (${latencyKind}) : <span${ok(budget <= 100)}>${budget.toFixed(0)} ms</span> (cible &lt; 100)`,
+    `Calcul : <b>${usedDelegate}</b> · caméra ${camInfo}`,
     `Mains : ${lastDebug}`,
     `Cube : ${stage.grabbed ? "<b>saisi</b>" : "libre"}`,
   ].join("<br>");
@@ -106,18 +116,20 @@ async function start() {
     });
   let landmarker: HandLandmarker;
   try {
-    landmarker = await make("GPU");
+    landmarker = await make(wantDelegate);
   } catch {
+    usedDelegate = "CPU"; // repli signalé dans le HUD
     landmarker = await make("CPU");
   }
 
   msg.textContent = "Accès à la caméra…";
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    video: { width: { ideal: reqW }, height: { ideal: reqH }, frameRate: { ideal: 30 } },
     audio: false,
   });
   video.srcObject = stream;
   await video.play();
+  camInfo = `${video.videoWidth}×${video.videoHeight}`;
   overlay.width = video.videoWidth;
   overlay.height = video.videoHeight;
   $("start").remove();

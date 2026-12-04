@@ -29,6 +29,11 @@ ssh -L 5173:localhost:5173 utilisateur@serveur   # puis ouvrir http://localhost:
 
 L'inférence s'exécute dans **ton** navigateur : les mesures reflètent donc ton matériel, pas celui du serveur.
 
+## Comparer les réglages
+
+Le HUD indique le mode de calcul (GPU ou CPU) et la résolution réelle de la caméra. Par l'adresse :
+`?res=360|480|720` (caméra) et `?delegate=cpu|gpu` (MediaPipe), par exemple `https://…/?res=480&delegate=gpu`.
+
 ## Aperçu HTTPS sur un VPS
 
 La caméra exige HTTPS. `scripts/serve-static.mjs` sert la build (`dist/`) en HTTPS, lecture seule, sans dépendance :
