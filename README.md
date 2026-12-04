@@ -29,6 +29,17 @@ ssh -L 5173:localhost:5173 utilisateur@serveur   # puis ouvrir http://localhost:
 
 L'inférence s'exécute dans **ton** navigateur : les mesures reflètent donc ton matériel, pas celui du serveur.
 
+## Aperçu HTTPS sur un VPS
+
+La caméra exige HTTPS. `scripts/serve-static.mjs` sert la build (`dist/`) en HTTPS, lecture seule, sans dépendance :
+
+```bash
+npm run build
+CERT=cert.pem KEY=key.pem ROOT=dist PORT=8443 node scripts/serve-static.mjs
+```
+
+Avec un certificat auto-signé, le navigateur affiche un avertissement à accepter une fois. Le certificat et sa clé ne sont jamais dans le dépôt.
+
 ## Structure
 
 - `src/gesture-engine/` — points de main → événements (`pinch.start/move/end`, `hand.move`, `hand.lost`). Indépendant du rendu et de MediaPipe. Pincement normalisé par la taille de la main, hystérésis, filtre One Euro, anti-parasites, délai de grâce.
