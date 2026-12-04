@@ -14,6 +14,7 @@ export function createCube(): SceneObject {
     name: "Cube de test",
     root,
     spins: true,
+    orbitable: true,
     setState: frame.setState,
     dispose: () => {
       geo.dispose();

@@ -19,6 +19,8 @@ export interface EngineOptions {
   scaleRange: [number, number];
   /** Balayage : fenêtre de temps (ms), course minimale (fraction de la largeur de la zone de contrôle), délai entre deux balayages (ms). */
   swipe: { windowMs: number; minTravel: number; cooldownMs: number };
+  /** Délai (ms) après la fin d'un pincement avant qu'un index pointé soit pris en compte : la main relâchée passe par des formes voisines. */
+  pointCooldownMs: number;
 }
 
 export const DEFAULT_OPTIONS: EngineOptions = {
@@ -30,6 +32,7 @@ export const DEFAULT_OPTIONS: EngineOptions = {
   refHandSize: 0.2,
   scaleRange: [0.25, 4],
   swipe: { windowMs: 350, minTravel: 0.4, cooldownMs: 800 },
+  pointCooldownMs: 400,
 };
 
 interface HandState {
@@ -40,6 +43,11 @@ interface HandState {
   poseCount: number;
   fx: OneEuroFilter;
   fy: OneEuroFilter;
+  /** Filtres du bout de l'index (curseur quand la main pointe). */
+  tx: OneEuroFilter;
+  ty: OneEuroFilter;
+  pointing: boolean;
+  lastPinchEnd: number;
   /** Positions récentes du centre de la paume, uniquement tant que la main reste ouverte. */
   palm: Array<{ t: number; x: number; y: number }>;
   lastSwipe: number;
@@ -108,17 +116,24 @@ export class GestureEngine {
       const depth = size > 1e-6 ? this.opt.refHandSize / size : 1;
       st.last = { x, y, depth, confidence: f.score };
 
+      // Bout de l'index : curseur de pointage. Filtré à chaque image pour rester continu quand on bascule d'un mode à l'autre.
+      const tip = lm[LM.INDEX_TIP];
+      const tipX = st.tx.filter(1 - clamp01((tip.x - x0) / (x1 - x0)), t);
+      const tipY = st.ty.filter(clamp01((tip.y - y0) / (y1 - y0)), t);
+
       const base = { hand: f.hand, x, y, depth, confidence: f.score, timestamp: t };
+      let idle = false;
       if (!st.pinching && raw && st.below >= this.opt.startFrames) {
         st.pinching = true;
         events.push({ type: "pinch.start", ...base });
       } else if (st.pinching && !raw) {
         st.pinching = false;
+        st.lastPinchEnd = t;
         events.push({ type: "pinch.end", ...base });
       } else if (st.pinching) {
         events.push({ type: "pinch.move", ...base });
       } else {
-        events.push({ type: "hand.move", ...base });
+        idle = true;
       }
 
       // Pose stabilisée : ne change qu'après `poseFrames` images identiques.
@@ -139,6 +154,19 @@ export class GestureEngine {
         }
       }
 
+      // Main libre : index pointé (pose stabilisée, hors délai après un pincement) = pointage, sinon simple suivi de main.
+      const pointBase = { ...base, x: tipX, y: tipY };
+      if (idle && st.pose === "point" && t - st.lastPinchEnd >= this.opt.pointCooldownMs) {
+        events.push({ type: st.pointing ? "point.move" : "point.start", ...pointBase });
+        st.pointing = true;
+      } else {
+        if (st.pointing) {
+          st.pointing = false;
+          events.push({ type: "point.end", ...pointBase });
+        }
+        if (idle) events.push({ type: "hand.move", ...base });
+      }
+
       // Balayage : paume ouverte qui traverse rapidement la zone de contrôle, surtout à l'horizontale.
       if (cand === "open_palm") {
         const pm = lm[LM.MIDDLE_MCP];
@@ -157,6 +185,7 @@ export class GestureEngine {
       if (seen.has(hand) || t - st.lastSeen < this.opt.lostGraceMs) continue;
       const base = { hand, ...st.last, timestamp: t };
       if (st.pinching) events.push({ type: "pinch.end", ...base });
+      if (st.pointing) events.push({ type: "point.end", ...base });
       events.push({ type: "hand.lost", ...base });
       this.hands.delete(hand);
     }
@@ -238,6 +267,10 @@ export class GestureEngine {
         poseCount: 0,
         fx: new OneEuroFilter(),
         fy: new OneEuroFilter(),
+        tx: new OneEuroFilter(),
+        ty: new OneEuroFilter(),
+        pointing: false,
+        lastPinchEnd: -Infinity,
         palm: [],
         lastSwipe: -Infinity,
         lastSeen: t,

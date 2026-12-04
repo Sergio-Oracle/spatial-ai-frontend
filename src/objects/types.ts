@@ -19,8 +19,10 @@ export interface SceneObject {
   readonly id: string;
   readonly name: string;
   readonly root: THREE.Object3D;
-  /** Tourne doucement sur lui-même au repos (utile pour découvrir un modèle 3D). */
+  /** Tourne doucement sur lui-même au repos, jusqu'à ce qu'on le touche (utile pour découvrir un modèle 3D). */
   readonly spins: boolean;
+  /** Peut être pivoté dans tous les sens (index pointé). Faux pour un document : le texte doit rester lisible. */
+  readonly orbitable: boolean;
   readonly pages?: Pageable;
   setState(state: ObjectState): void;
   dispose(): void;

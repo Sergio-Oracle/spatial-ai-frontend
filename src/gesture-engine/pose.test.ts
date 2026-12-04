@@ -165,3 +165,67 @@ describe("balayage", () => {
     expect(out).toEqual(["swipe.right"]);
   });
 });
+
+describe("pointage (index tendu)", () => {
+  const run = (frames: HandFrame[], step = 33) => {
+    const eng = new GestureEngine();
+    const ev: GestureEvent[] = [];
+    frames.forEach((f, i) => ev.push(...eng.update([f], step * (i + 1), 1)));
+    return ev;
+  };
+  const rep = (h: HandFrame, n: number) => Array.from({ length: n }, () => h);
+  const point = () => posed([true, false, false, false]);
+  const types = (ev: GestureEvent[]) => ev.map((e) => e.type).filter((t) => t.startsWith("point."));
+
+  it("démarre une fois la pose stabilisée, puis suit, puis termine quand la main s'ouvre", () => {
+    const ev = run([...rep(point(), 10), ...rep(posed([true, true, true, true]), 6)]);
+    const t = types(ev);
+    expect(t[0]).toBe("point.start");
+    expect(t.filter((x) => x === "point.start")).toHaveLength(1);
+    expect(t).toContain("point.move");
+    expect(t[t.length - 1]).toBe("point.end");
+  });
+
+  it("n'émet rien avant la stabilisation de la pose (5 images identiques)", () => {
+    expect(types(run(rep(point(), 4)))).toEqual([]);
+    expect(types(run(rep(point(), 5)))).toEqual(["point.start"]);
+  });
+
+  it("utilise le bout de l'index comme curseur, miroir appliqué", () => {
+    const ev = run(rep(posed([true, false, false, false], 0.3), 12)).filter((e) => e.type === "point.start" || e.type === "point.move");
+    expect(ev.length).toBeGreaterThan(0);
+    expect(ev[0].x).toBeGreaterThan(0.5); // main à gauche de l'image → curseur à droite de l'écran
+    expect(ev[0].y).toBeCloseTo((0.4 - 0.1) / 0.7, 1); // bout de l'index à y = 0.4 dans l'image
+  });
+
+  it("pas de pointage dans les 400 ms qui suivent la fin d'un pincement", () => {
+    const pinched = (() => {
+      const h = point();
+      h.landmarks[4] = { ...h.landmarks[8] }; // pouce sur l'index
+      return h;
+    })();
+    const eng = new GestureEngine();
+    const ev: GestureEvent[] = [];
+    let t = 0;
+    for (let i = 0; i < 4; i++) ev.push(...eng.update([pinched], (t += 33), 1)); // pincement établi
+    for (let i = 0; i < 9; i++) ev.push(...eng.update([point()], (t += 33), 1)); // ~300 ms après le lâcher
+    expect(types(ev)).toEqual([]);
+    for (let i = 0; i < 6; i++) ev.push(...eng.update([point()], (t += 33), 1)); // > 400 ms
+    expect(types(ev)).toContain("point.start");
+  });
+
+  it("termine le pointage si la main disparaît", () => {
+    const eng = new GestureEngine();
+    const ev: GestureEvent[] = [];
+    let t = 0;
+    for (let i = 0; i < 10; i++) ev.push(...eng.update([point()], (t += 33), 1));
+    ev.push(...eng.update([], (t += 300), 1));
+    expect(types(ev).pop()).toBe("point.end");
+  });
+
+  it("n'émet pas hand.move pendant le pointage (un seul flux de curseur)", () => {
+    const ev = run(rep(point(), 14));
+    const afterStart = ev.slice(ev.findIndex((e) => e.type === "point.start"));
+    expect(afterStart.some((e) => e.type === "hand.move")).toBe(false);
+  });
+});

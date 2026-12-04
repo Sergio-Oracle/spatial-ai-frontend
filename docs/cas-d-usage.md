@@ -14,7 +14,7 @@ Tout contenu est une donnée (un fichier), jamais du code propre à une discipli
 | Document PDF comme objet 3D | fait | cours, énoncés, fiches de sécurité |
 | Modèle 3D `.glb` (n'importe quel type d'objet) | fait (modèles légers) | toutes |
 | Plusieurs objets en même temps | fait | toutes |
-| Rotation 3D libre (orbite) d'un modèle | à faire — manque important | chimie, archéologie, robotique, bâtiment |
+| Rotation 3D libre (orbite) d'un modèle, à l'index pointé | fait (à valider avec une vraie main) | chimie, archéologie, robotique, bâtiment |
 | Étiquettes / annotations sur un point du modèle | à faire | toutes |
 | Animations glTF, calques (afficher/masquer), transparence, coupe | à faire | robotique, bâtiment, anatomie des systèmes |
 | Mesure (distance, angle) | à faire | archéologie, bâtiment, chimie |
@@ -29,7 +29,7 @@ Tout contenu est une donnée (un fichier), jamais du code propre à une discipli
 | Discipline | Objets typiques | Source → format | Ce qui manque en plus |
 |---|---|---|---|
 | Physique | maquettes d'expériences, circuits, vecteurs de forces | Blender, CAD → glTF | paramètres par geste, graphiques en direct |
-| Chimie | molécules, verrerie, structures cristallines | PDB/SDF/CIF → glTF (conversion externe ; un chargeur natif est possible) | orbite 3D, sélection d'un atome, mesure de distances et d'angles |
+| Chimie | molécules, verrerie, structures cristallines | PDB/SDF/CIF → glTF (conversion externe ; un chargeur natif est possible) | sélection d'un atome, mesure de distances et d'angles |
 | Archéologie | scans photogrammétriques, artefacts, sites, coupes | photogrammétrie → glTF/GLB | gros modèles, mesure, coupe stratigraphique, annotations |
 | Informatique, réseaux | topologies, baies, serveurs | glTF + données de supervision | Digital Twin en lecture seule (phase 6), données temps réel |
 | Robotique | robots, bras articulés | URDF → glTF | animations d'articulations, flux de capteurs (ex. ROS via WebSocket) |
@@ -55,4 +55,4 @@ Pour qu'un enseignant décrive un labo sans programmer, une scène sera un fichi
 
 - **Simulation ≠ manipulation réelle** : un labo virtuel affiche et simule ; il ne pilote jamais un équipement réel sans autorisation explicite.
 - **Licences** : vérifier la licence de chaque modèle 3D et de chaque document avant de le partager.
-- **Ordre proposé** pour la suite : rotation 3D libre → annotations → calques/animations/coupe → mesure → gros modèles → paramètres → temps réel.
+- **Ordre proposé** pour la suite : annotations → calques/animations/coupe → mesure → gros modèles → paramètres → temps réel.

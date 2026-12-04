@@ -38,6 +38,8 @@ let fps = 0;
 let fpsT = performance.now();
 let lastDebug = "—";
 let latencyKind = "estimée";
+let pendingCapture: number | null = null;
+let debugFreeze = false;
 
 // Réglages de comparaison par l'adresse : ?res=360|480|720 et ?delegate=cpu|gpu
 const params = new URLSearchParams(location.search);
@@ -90,8 +92,8 @@ function updateHud() {
     `Latence image→rendu (${latencyKind}) : <span${ok(budget <= 100)}>${budget.toFixed(0)} ms</span> (cible &lt; 100)`,
     `Calcul : <b>${usedDelegate}</b> · caméra ${camInfo}`,
     `Mains : ${lastDebug}`,
-    `Objets : ${objectsLine()} · ${stage.twoHanded ? "<b>deux mains</b>" : stage.grabbed ? "<b>saisi</b>" : "libre"}${stage.focusScale === null ? "" : ` · échelle ${stage.focusScale.toFixed(2)}`}`,
-    `<span style="color:#7d93a5">Pince : saisir · deux mains : taille + rotation · paume qui balaie : page · poing 0,6 s : tout remettre</span>`,
+    `Objets : ${objectsLine()} · ${stage.twoHanded ? "<b>deux mains</b>" : stage.grabbed ? "<b>saisi</b>" : stage.orbiting ? "<b>rotation</b>" : "libre"}${stage.focusScale === null ? "" : ` · échelle ${stage.focusScale.toFixed(2)}`}`,
+    `<span style="color:#7d93a5">Pince : saisir · deux mains : taille + roulis<br>Index pointé sur un objet 3D : le faire tourner<br>Paume qui balaie : page · poing 0,6 s : tout remettre</span>`,
   ].join("<br>");
 }
 
@@ -145,6 +147,17 @@ function handle(hands: HandFrame[], t: number) {
     if (e.type === "swipe.left" || e.type === "swipe.right") {
       // Main qui va vers la gauche de l'écran : page suivante, comme on tourne une page.
       changePage(e.type === "swipe.left" ? 1 : -1);
+      continue;
+    }
+    if (e.type === "point.start" || e.type === "point.move" || e.type === "point.end") {
+      // Index pointé : le curseur suit le bout du doigt ; posé sur un objet 3D, le déplacement du doigt le fait tourner.
+      if (e.type === "point.end") {
+        stage.orbitEnd(e.hand);
+        continue;
+      }
+      stage.moveCursor(e.hand, e.x, e.y, false);
+      if (e.type === "point.start") stage.orbitBegin(e.hand, e.x, e.y);
+      else stage.orbitMove(e.hand, e.x, e.y);
       continue;
     }
     if (e.type === "two.start") {
@@ -211,20 +224,15 @@ async function start() {
       landmarks,
     }));
     drawHands(hands);
-    handle(hands, t0);
-    stage.render();
+    if (!debugFreeze) handle(hands, t0);
     const t2 = performance.now();
 
     inferMs.push(t1 - t0);
     // captureTime : instant de capture réel de l'image par la caméra (Chrome). Sinon, repli sur le callback.
     const cap = (meta as VideoFrameCallbackMetadata & { captureTime?: number }).captureTime;
-    if (cap !== undefined) {
-      e2eMs.push(t2 - cap);
-      latencyKind = "capteur→rendu";
-    } else {
-      e2eMs.push(t2 - now);
-      latencyKind = "estimée, hors capteur";
-    }
+    // La latence est mesurée au prochain rendu réel (boucle d'affichage ci-dessous), pas à la fin du traitement.
+    pendingCapture = cap ?? now;
+    latencyKind = cap !== undefined ? "capteur→rendu" : "estimée, hors capteur";
     frames++;
     if (t2 - fpsT >= 1000) {
       fps = (frames * 1000) / (t2 - fpsT);
@@ -235,12 +243,16 @@ async function start() {
     video.requestVideoFrameCallback(onFrame);
   };
   video.requestVideoFrameCallback(onFrame);
-  // Le rendu continue (rotation du cube) même sans main détectée.
-  const idle = () => {
+  // Boucle d'affichage : l'unique endroit où la scène est dessinée (une seule fois par image écran).
+  const draw = () => {
     stage.render();
-    requestAnimationFrame(idle);
+    if (pendingCapture !== null) {
+      e2eMs.push(performance.now() - pendingCapture);
+      pendingCapture = null;
+    }
+    requestAnimationFrame(draw);
   };
-  requestAnimationFrame(idle);
+  requestAnimationFrame(draw);
 }
 
 goBtn.addEventListener("click", () => {
@@ -255,3 +267,12 @@ if (!window.isSecureContext) {
     "Contexte non sécurisé : la caméra n'est autorisée que sur https ou http://localhost. Ouvre la page via localhost.";
 }
 updateHud();
+
+// Accès de test (?debug=1) : injecte des mains synthétiques dans le vrai moteur et la vraie scène, sans caméra réelle.
+if (params.get("debug") === "1") {
+  (window as unknown as { __spatial: unknown }).__spatial = {
+    stage,
+    feed: (hands: HandFrame[], t: number) => handle(hands, t),
+    freeze: (on: boolean) => (debugFreeze = on),
+  };
+}

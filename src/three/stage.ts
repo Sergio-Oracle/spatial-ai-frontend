@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import type { Pageable, SceneObject } from "../objects/types";
+import { applyOrbit, applyRoll, applySpin } from "./orbit";
 
 interface Home {
   position: THREE.Vector3;
   scale: number;
-  rotZ: number;
 }
 interface Grab {
   hand: string;
@@ -15,8 +15,14 @@ interface Grab {
 interface Two {
   obj: SceneObject;
   baseScale: number;
-  baseRotZ: number;
+  baseQuat: THREE.Quaternion;
   offset: THREE.Vector3;
+}
+interface Orbit {
+  hand: string;
+  obj: SceneObject;
+  x: number;
+  y: number;
 }
 
 /** Marge (unités monde) autour d'un objet où la visée compte encore : la main n'est jamais parfaitement précise. */
@@ -35,7 +41,10 @@ export class Stage {
   private readonly box = new THREE.Box3();
   private grab: Grab | null = null;
   private two: Two | null = null;
+  private orbit: Orbit | null = null;
   private hover: SceneObject | null = null;
+  /** Objets déjà manipulés par l'utilisateur : ils cessent de tourner seuls. */
+  private readonly touched = new Set<string>();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -57,7 +66,7 @@ export class Stage {
   add(obj: SceneObject): void {
     // Chaque nouvel objet est légèrement plus en avant : il passe devant les précédents et est visé en premier.
     obj.root.position.set(0, 0, this.objects.length * 0.02);
-    this.homes.set(obj.id, { position: obj.root.position.clone(), scale: 1, rotZ: 0 });
+    this.homes.set(obj.id, { position: obj.root.position.clone(), scale: 1 });
     this.objects.push(obj);
     this.scene.add(obj.root);
   }
@@ -68,9 +77,11 @@ export class Stage {
     const [obj] = this.objects.splice(i, 1);
     if (this.grab?.obj === obj) this.grab = null;
     if (this.two?.obj === obj) this.two = null;
+    if (this.orbit?.obj === obj) this.orbit = null;
     if (this.hover === obj) this.hover = null;
     this.scene.remove(obj.root);
     this.homes.delete(id);
+    this.touched.delete(id);
     obj.dispose();
   }
 
@@ -95,13 +106,15 @@ export class Stage {
   resetAll(): void {
     this.grab = null;
     this.two = null;
+    this.orbit = null;
     for (const o of this.objects) {
       const h = this.homes.get(o.id)!;
       o.root.position.copy(h.position);
       o.root.scale.setScalar(h.scale);
-      o.root.rotation.z = h.rotZ;
+      o.root.quaternion.identity();
       o.setState("idle");
     }
+    this.touched.clear(); // les objets 3D reprennent leur rotation lente
     this.hover = null;
   }
 
@@ -152,7 +165,7 @@ export class Stage {
     if (this.grab?.hand === hand) {
       this.grab.obj.root.position.x = p.x - this.grab.offset.x;
       this.grab.obj.root.position.y = p.y - this.grab.offset.y;
-    } else if (!this.grab && !this.two) {
+    } else if (!this.grab && !this.two && !this.orbit) {
       this.setHover(this.pick(p));
     }
   }
@@ -168,12 +181,13 @@ export class Stage {
 
   /** Tente de saisir l'objet visé. Renvoie vrai si le pincement a eu lieu sur un objet. */
   tryGrab(hand: string, x: number, y: number): boolean {
-    if (this.grab || this.two) return false;
+    if (this.grab || this.two || this.orbit) return false;
     const p = this.planePoint(x, y);
     const obj = p && this.pick(p);
     if (!p || !obj) return false;
     this.hover = null;
     this.grab = { hand, obj, offset: p.clone().sub(obj.root.position) };
+    this.touched.add(obj.id);
     obj.setState("active");
     return true;
   }
@@ -191,6 +205,35 @@ export class Stage {
       this.cursors.delete(hand);
     }
     this.release(hand);
+    this.orbitEnd(hand);
+  }
+
+  // ---- rotation 3D libre (index pointé) -----------------------------------------------------
+
+  /** Début du pointage : si l'index est sur un objet pivotable, il est verrouillé comme cible jusqu'à la fin du geste. */
+  orbitBegin(hand: string, x: number, y: number): boolean {
+    if (this.grab || this.two || this.orbit) return false;
+    const p = this.planePoint(x, y);
+    const obj = p && this.pick(p);
+    if (!obj || !obj.orbitable) return false;
+    this.hover = null;
+    this.orbit = { hand, obj, x, y };
+    this.touched.add(obj.id);
+    obj.setState("active");
+    return true;
+  }
+
+  orbitMove(hand: string, x: number, y: number): void {
+    if (this.orbit?.hand !== hand) return;
+    applyOrbit(this.orbit.obj.root.quaternion, x - this.orbit.x, y - this.orbit.y);
+    this.orbit.x = x;
+    this.orbit.y = y;
+  }
+
+  orbitEnd(hand: string): void {
+    if (this.orbit?.hand !== hand) return;
+    this.orbit.obj.setState("idle");
+    this.orbit = null;
   }
 
   // ---- saisie à deux mains ------------------------------------------------------------------
@@ -203,10 +246,13 @@ export class Stage {
     if (!obj) return false;
     this.grab = null;
     this.hover = null;
+    this.orbit?.obj.setState("idle");
+    this.orbit = null;
+    this.touched.add(obj.id);
     this.two = {
       obj,
       baseScale: obj.root.scale.x,
-      baseRotZ: obj.root.rotation.z,
+      baseQuat: obj.root.quaternion.clone(),
       offset: p.clone().sub(obj.root.position),
     };
     obj.setState("active");
@@ -216,14 +262,14 @@ export class Stage {
   /** `scale` relatif au début, `rotation` cumulée en radians (sens horaire à l'écran positif). */
   updateTwoHand(x: number, y: number, scale: number, rotation: number): void {
     if (!this.two) return;
-    const { obj, baseScale, baseRotZ, offset } = this.two;
+    const { obj, baseScale, baseQuat, offset } = this.two;
     const p = this.planePoint(x, y);
     if (p) {
       obj.root.position.x = p.x - offset.x;
       obj.root.position.y = p.y - offset.y;
     }
     obj.root.scale.setScalar(baseScale * scale);
-    obj.root.rotation.z = baseRotZ - rotation; // z de Three.js : antihoraire positif
+    applyRoll(obj.root.quaternion, baseQuat, rotation);
   }
 
   endTwoHand(): void {
@@ -242,6 +288,10 @@ export class Stage {
     return this.two !== null;
   }
 
+  get orbiting(): boolean {
+    return this.orbit !== null;
+  }
+
   /** Échelle de l'objet manipulé en ce moment, sinon de l'objet visé, sinon du dernier ajouté. */
   get focusScale(): number | null {
     const o = this.two?.obj ?? this.grab?.obj ?? this.hover ?? this.objects[this.objects.length - 1];
@@ -249,9 +299,7 @@ export class Stage {
   }
 
   render(): void {
-    for (const o of this.objects) {
-      if (o.spins && o !== this.grab?.obj && o !== this.two?.obj) o.root.rotation.y += 0.004;
-    }
+    for (const o of this.objects) if (o.spins && !this.touched.has(o.id)) applySpin(o.root.quaternion, 0.008);
     this.renderer.render(this.scene, this.camera);
   }
 }

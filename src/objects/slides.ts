@@ -82,6 +82,7 @@ export async function createSlides(file: File): Promise<SceneObject> {
     name: file.name.replace(/\.pdf$/i, ""),
     root,
     spins: false,
+    orbitable: false,
     pages: {
       get page() {
         return current;

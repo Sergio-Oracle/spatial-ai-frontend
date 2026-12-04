@@ -50,6 +50,7 @@ export async function createModel(file: File): Promise<SceneObject> {
     name: file.name.replace(/\.(glb|gltf)$/i, ""),
     root,
     spins: true,
+    orbitable: true,
     setState: frame.setState,
     dispose: () => {
       disposeTree(model);

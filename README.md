@@ -10,7 +10,8 @@ Projet de l'Université Numérique Cheikh Hamidou Kane. Dépôt compagnon : `spa
 - **Phase 0 (validée)** : pincer le cube avec une main et le déplacer.
 - **Phase 1, lot 1** : deux mains pincées sur le cube = agrandir/réduire (écartement) et tourner (angle entre les mains) ; poses stabilisées (paume ouverte, poing, index pointé) ; poing tenu 0,6 s = réinitialiser le cube.
 - **Phase 1, lot 2** : socle générique d'objets. Un PDF (panneau 3D, page par balayage de la paume ouverte ou flèches du clavier) et un modèle 3D `.glb` se manipulent comme le cube. Ouverture par les boutons ou par glisser-déposer ; les fichiers restent dans le navigateur.
-- À venir : rotation 3D libre, calibration de la zone de contrôle. Couverture par discipline (physique, chimie, archéologie, informatique, robotique, télécoms, bâtiment) : voir [docs/cas-d-usage.md](docs/cas-d-usage.md).
+- **Phase 1, lot 3** : rotation 3D libre. Index pointé (autres doigts repliés) posé sur un objet 3D, puis déplacement du doigt : l'objet tourne comme une boule de commande (une largeur de zone = 270°). Un objet qui tourne seul s'arrête dès qu'on le touche ; le poing tenu 0,6 s le remet en place. Les documents (PDF) ne pivotent pas en 3D, pour rester lisibles. La scène n'est plus dessinée qu'une fois par image (elle l'était deux fois).
+- À venir : annotations, calibration de la zone de contrôle. Couverture par discipline (physique, chimie, archéologie, informatique, robotique, télécoms, bâtiment) : voir [docs/cas-d-usage.md](docs/cas-d-usage.md).
 
 Le HUD affiche les FPS, le temps d'inférence, la latence image→rendu et le mode de calcul. Cibles : ≥ 25 FPS, < 100 ms.
 
@@ -32,6 +33,10 @@ ssh -L 5173:localhost:5173 utilisateur@serveur   # puis ouvrir http://localhost:
 ```
 
 L'inférence s'exécute dans **ton** navigateur : les mesures reflètent donc ton matériel, pas celui du serveur.
+
+## Test sans caméra
+
+Avec `?debug=1`, la page expose `window.__spatial` (`stage`, `feed(mains, t)`, `freeze(bool)`) pour injecter des mains synthétiques dans le vrai moteur et la vraie scène. Cela sert aux tests de bout en bout automatiques ; ne l'active pas en production.
 
 ## Comparer les réglages
 
