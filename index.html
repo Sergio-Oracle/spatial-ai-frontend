@@ -23,6 +23,7 @@
       #toolbar { position: fixed; top: 12px; right: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; gap: 6px; z-index: 20; }
       #toolbar button { background: rgba(8, 18, 26, .85); color: #d7e3ee; border: 1px solid #1f3a4d; border-radius: 6px; padding: 7px 12px; font: 13px system-ui, sans-serif; cursor: pointer; }
       #toolbar button:hover { border-color: #17b3a3; color: #fff; }
+      #toolbar button:disabled { opacity: .45; cursor: default; }
       #toolbar button[aria-pressed="true"] { background: #17b3a3; color: #04201d; border-color: #17b3a3; font-weight: 600; }
       #note-input { position: fixed; z-index: 30; width: 280px; padding: 8px; background: rgba(8, 18, 26, .96); border: 1px solid #5ee0d0; border-radius: 6px; }
       #note-input input { width: 100%; padding: 6px 8px; background: #0b1822; color: #e6f1f8; border: 1px solid #1f3a4d; border-radius: 4px; font: 14px system-ui, sans-serif; }
@@ -39,6 +40,8 @@
       <button id="btn-glb">Ouvrir un modèle 3D (.glb)</button>
       <button id="btn-cube">Cube de test</button>
       <button id="btn-annot" aria-pressed="false">Annoter</button>
+      <button id="btn-calib" aria-pressed="false" title="Pince aux deux extrémités de la zone où ta main est à l'aise">Calibrer la zone</button>
+      <button id="btn-calib-reset">Zone par défaut</button>
       <button id="btn-notes">Masquer les notes</button>
       <button id="btn-export">Exporter les notes</button>
       <button id="btn-import">Importer des notes</button>

@@ -43,6 +43,8 @@ export interface GestureEvent {
   depth: number;
   confidence: number;
   timestamp: number;
+  /** Position brute du milieu pouce/index dans l'image de la caméra (non miroitée, non filtrée), pour la calibration. */
+  raw?: { x: number; y: number };
   /** `pose.change` : la nouvelle pose stabilisée. */
   pose?: Pose;
   /** `two.*` : facteur d'échelle relatif au début du geste à deux mains (1 = inchangé). */

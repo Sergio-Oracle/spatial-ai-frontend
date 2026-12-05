@@ -4,6 +4,7 @@ import { createModel } from "../objects/model";
 import { createSlides } from "../objects/slides";
 import type { SceneObject } from "../objects/types";
 import type { Stage } from "../three/stage";
+import { say } from "./toast";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const TEST_CUBE = "Cube de test";
@@ -13,13 +14,6 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** Barre d'outils : ouvrir un PDF ou un modèle 3D (bouton ou glisser-déposer), annoter, exporter/importer les notes, tout retirer. Rien n'est envoyé hors du navigateur. */
 export function setupToolbar(stage: Stage): void {
   const toast = $("toast");
-  let hideTimer = 0;
-  const say = (text: string, error = false, ms = 5000) => {
-    toast.textContent = text;
-    toast.className = error ? "show err" : "show";
-    clearTimeout(hideTimer);
-    if (ms > 0) hideTimer = window.setTimeout(() => (toast.className = ""), ms);
-  };
 
   /** Le cube de test n'a de sens que scène vide : il s'efface dès qu'un vrai contenu arrive. */
   const dropTestCube = () => stage.list().filter((o) => o.name === TEST_CUBE).forEach((o) => stage.remove(o.id));

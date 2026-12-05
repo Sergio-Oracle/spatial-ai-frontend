@@ -2,6 +2,7 @@ import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { GestureEngine, type HandFrame } from "./gesture-engine";
 import { createCube } from "./objects/cube";
 import { Stage } from "./three/stage";
+import { setupCalibration } from "./ui/calibration-ui";
 import { setupToolbar } from "./ui/toolbar";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +16,7 @@ const stage = new Stage($<HTMLCanvasElement>("scene"));
 const engine = new GestureEngine();
 stage.add(createCube());
 setupToolbar(stage);
+const calibration = setupCalibration(engine);
 
 /** Moyenne glissante simple pour des mesures lisibles. */
 class Avg {
@@ -55,9 +57,31 @@ const CONNECTIONS = [
   [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
 ];
 
+/** Zone de contrôle en pointillés, dans le repère de l'image de la caméra (le même que les mains dessinées). */
+function drawControlBox(ctx: CanvasRenderingContext2D) {
+  const b = engine.getBox();
+  const w = overlay.width;
+  const h = overlay.height;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = calibration.active ? "#f0b24a" : "rgba(94, 224, 208, .55)";
+  ctx.strokeRect(b.x0 * w, b.y0 * h, (b.x1 - b.x0) * w, (b.y1 - b.y0) * h);
+  const p = calibration.firstCorner;
+  if (p) {
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#f0b24a";
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawHands(hands: HandFrame[]) {
   const ctx = overlay.getContext("2d")!;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
+  drawControlBox(ctx);
   ctx.lineWidth = 2;
   for (const h of hands) {
     ctx.strokeStyle = "#17b3a3";
@@ -97,6 +121,7 @@ function updateHud() {
     `Inférence : <span${ok(inferMs.mean <= 30)}>${inferMs.mean.toFixed(1)} ms</span> (max ${inferMs.max.toFixed(0)})`,
     `Latence image→rendu (${latencyKind}) : <span${ok(budget <= 100)}>${budget.toFixed(0)} ms</span> (cible &lt; 100)`,
     `Calcul : <b>${usedDelegate}</b> · caméra ${camInfo}`,
+    `Zone de contrôle : ${calibration.describe()}`,
     `Mains : ${lastDebug}`,
     `Objets : ${objectsLine()} · ${stage.twoHanded ? "<b>deux mains</b>" : stage.grabbed ? "<b>saisi</b>" : stage.orbiting ? "<b>rotation</b>" : "libre"}${stage.focusScale === null ? "" : ` · échelle ${stage.focusScale.toFixed(2)}`}`,
     `<span style="color:#7d93a5">Pince : saisir · deux mains : taille + roulis<br>Index pointé sur un objet 3D : le faire tourner<br>Paume qui balaie : page · poing 0,6 s : tout remettre</span>`,
@@ -139,6 +164,12 @@ function handle(hands: HandFrame[], t: number) {
   const aspect = video.videoWidth / video.videoHeight;
   const events = engine.update(hands, t, aspect);
   for (const e of events) {
+    if (calibration.active) {
+      // Pendant la calibration, les pincements servent à poser les coins : rien d'autre ne bouge dans la scène.
+      // Seules les fins de geste passent, pour ne jamais laisser une saisie ou une rotation bloquée.
+      if (e.type === "pinch.start") calibration.pinch(e.raw);
+      if (!["hand.lost", "pinch.end", "point.end", "two.end"].includes(e.type)) continue;
+    }
     if (e.type === "hand.lost") {
       stage.removeCursor(e.hand);
       poses.delete(e.hand);
@@ -278,6 +309,7 @@ updateHud();
 if (params.get("debug") === "1") {
   (window as unknown as { __spatial: unknown }).__spatial = {
     stage,
+    engine,
     feed: (hands: HandFrame[], t: number) => handle(hands, t),
     freeze: (on: boolean) => (debugFreeze = on),
   };

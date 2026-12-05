@@ -1,3 +1,4 @@
+import { DEFAULT_BOX, isValidBox, type ControlBox } from "./calibration";
 import { OneEuroFilter } from "./oneEuro";
 import { DEFAULT_PINCH, handSize, nextPinchState, pinchRatio, type PinchThresholds } from "./pinch";
 import { classifyPose } from "./pose";
@@ -11,8 +12,8 @@ export interface EngineOptions {
   poseFrames: number;
   /** Délai (ms) avant de considérer qu'une main disparue a lâché l'objet. */
   lostGraceMs: number;
-  /** Zone de la caméra utilisée comme surface de contrôle (évite de tendre le bras jusqu'aux bords). */
-  box: { x0: number; x1: number; y0: number; y1: number };
+  /** Zone de la caméra utilisée comme surface de contrôle (évite de tendre le bras jusqu'aux bords). Modifiable à chaud : voir `setBox`. */
+  box: ControlBox;
   /** Taille de main de référence (en hauteur d'image) pour la profondeur relative. */
   refHandSize: number;
   /** Bornes du facteur d'échelle à deux mains. */
@@ -28,7 +29,7 @@ export const DEFAULT_OPTIONS: EngineOptions = {
   startFrames: 2,
   poseFrames: 5,
   lostGraceMs: 200,
-  box: { x0: 0.12, x1: 0.88, y0: 0.1, y1: 0.8 },
+  box: DEFAULT_BOX,
   refHandSize: 0.2,
   scaleRange: [0.25, 4],
   swipe: { windowMs: 350, minTravel: 0.4, cooldownMs: 800 },
@@ -83,8 +84,23 @@ export class GestureEngine {
   private two: TwoState | null = null;
   private aspect = 1;
   readonly debug: FrameDebug[] = [];
+  /** Copie propre à ce moteur : les valeurs par défaut partagées ne sont jamais modifiées. */
+  private box: ControlBox;
 
-  constructor(private readonly opt: EngineOptions = DEFAULT_OPTIONS) {}
+  constructor(private readonly opt: EngineOptions = DEFAULT_OPTIONS) {
+    this.box = { ...opt.box };
+  }
+
+  /** Change la zone de contrôle (calibration). Refuse une zone invalide ou trop petite, sans rien changer. */
+  setBox(box: ControlBox): void {
+    if (!isValidBox(box)) throw new Error("zone de contrôle invalide ou trop petite");
+    this.box = { x0: box.x0, x1: box.x1, y0: box.y0, y1: box.y1 };
+  }
+
+  /** Copie de la zone en cours. */
+  getBox(): ControlBox {
+    return { ...this.box };
+  }
 
   /** `aspect` = largeur / hauteur de l'image vidéo. `t` en ms. */
   update(frames: HandFrame[], t: number, aspect: number): GestureEvent[] {
@@ -107,7 +123,7 @@ export class GestureEngine {
       const index = lm[LM.INDEX_TIP];
       const cx = (thumb.x + index.x) / 2;
       const cy = (thumb.y + index.y) / 2;
-      const { x0, x1, y0, y1 } = this.opt.box;
+      const { x0, x1, y0, y1 } = this.box;
       const sx = 1 - clamp01((cx - x0) / (x1 - x0)); // miroir : comme un reflet
       const sy = clamp01((cy - y0) / (y1 - y0));
       const x = st.fx.filter(sx, t);
@@ -121,7 +137,7 @@ export class GestureEngine {
       const tipX = st.tx.filter(1 - clamp01((tip.x - x0) / (x1 - x0)), t);
       const tipY = st.ty.filter(clamp01((tip.y - y0) / (y1 - y0)), t);
 
-      const base = { hand: f.hand, x, y, depth, confidence: f.score, timestamp: t };
+      const base = { hand: f.hand, x, y, depth, confidence: f.score, timestamp: t, raw: { x: cx, y: cy } };
       let idle = false;
       if (!st.pinching && raw && st.below >= this.opt.startFrames) {
         st.pinching = true;
@@ -199,7 +215,7 @@ export class GestureEngine {
     if (st.palm.length < 3 || t - st.lastSwipe < cooldownMs) return null;
     const a = st.palm[0];
     const b = st.palm[st.palm.length - 1];
-    const { x0, x1, y0, y1 } = this.opt.box;
+    const { x0, x1, y0, y1 } = this.box;
     const dx = b.x - a.x;
     // Course verticale en unités physiques, comparée à la course horizontale : on exige un geste franchement horizontal.
     const horiz = Math.abs(dx) * (x1 - x0) * this.aspect;
@@ -212,7 +228,7 @@ export class GestureEngine {
 
   /** Distance et angle entre les deux curseurs, en unités physiques (pas en fractions de boîte). */
   private geometry(a: HandState, b: HandState): { d: number; angle: number; cx: number; cy: number } {
-    const { x0, x1, y0, y1 } = this.opt.box;
+    const { x0, x1, y0, y1 } = this.box;
     const dx = (b.last.x - a.last.x) * (x1 - x0) * this.aspect;
     const dy = (b.last.y - a.last.y) * (y1 - y0);
     return { d: Math.hypot(dx, dy), angle: Math.atan2(dy, dx), cx: (a.last.x + b.last.x) / 2, cy: (a.last.y + b.last.y) / 2 };
