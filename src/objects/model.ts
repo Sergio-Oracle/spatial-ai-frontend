@@ -51,6 +51,7 @@ export async function createModel(file: File): Promise<SceneObject> {
     root,
     spins: true,
     orbitable: true,
+    annotatable: true,
     setState: frame.setState,
     dispose: () => {
       disposeTree(model);

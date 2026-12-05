@@ -23,6 +23,8 @@ export interface SceneObject {
   readonly spins: boolean;
   /** Peut être pivoté dans tous les sens (index pointé). Faux pour un document : le texte doit rester lisible. */
   readonly orbitable: boolean;
+  /** Accepte des étiquettes posées sur sa surface. Faux pour un document à pages : une étiquette ne dit pas sur quelle page elle est. */
+  readonly annotatable: boolean;
   readonly pages?: Pageable;
   setState(state: ObjectState): void;
   dispose(): void;

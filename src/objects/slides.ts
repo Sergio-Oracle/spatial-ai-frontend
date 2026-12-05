@@ -83,6 +83,7 @@ export async function createSlides(file: File): Promise<SceneObject> {
     root,
     spins: false,
     orbitable: false,
+    annotatable: false,
     pages: {
       get page() {
         return current;

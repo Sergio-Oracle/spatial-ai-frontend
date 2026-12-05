@@ -79,7 +79,13 @@ function drawHands(hands: HandFrame[]) {
 function objectsLine(): string {
   const list = stage.list();
   if (!list.length) return "aucun";
-  return list.map((o) => (o.pages ? `${o.name} (page ${o.pages.page}/${o.pages.count})` : o.name)).join(", ");
+  return list
+    .map((o) => {
+      const notes = stage.annotations.count(o.id);
+      const extra = [o.pages ? `page ${o.pages.page}/${o.pages.count}` : "", notes ? `${notes} note${notes > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+      return extra ? `${o.name} (${extra})` : o.name;
+    })
+    .join(", ");
 }
 
 function updateHud() {

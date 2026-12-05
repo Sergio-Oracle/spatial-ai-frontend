@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Pageable, SceneObject } from "../objects/types";
+import { AnnotationLayer } from "./annotations";
 import { applyOrbit, applyRoll, applySpin } from "./orbit";
 
 interface Home {
@@ -39,6 +40,7 @@ export class Stage {
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   private readonly box = new THREE.Box3();
+  readonly annotations: AnnotationLayer;
   private grab: Grab | null = null;
   private two: Two | null = null;
   private orbit: Orbit | null = null;
@@ -56,6 +58,7 @@ export class Stage {
     grid.rotation.x = Math.PI / 2;
     grid.position.z = -0.6;
     this.scene.add(grid);
+    this.annotations = new AnnotationLayer(this.scene, this.camera);
 
     this.resize();
     addEventListener("resize", () => this.resize());
@@ -82,6 +85,7 @@ export class Stage {
     this.scene.remove(obj.root);
     this.homes.delete(id);
     this.touched.delete(id);
+    this.annotations.removeAllFor(id);
     obj.dispose();
   }
 
@@ -162,6 +166,7 @@ export class Stage {
     c.position.z = 0.5;
     (c.material as THREE.MeshBasicMaterial).color.set(pinching ? 0xffffff : 0xf0b24a);
     c.scale.setScalar(pinching ? 0.7 : 1);
+    this.annotations.hoverAt(x, y); // l'étiquette proche du curseur de la main se met en évidence
     if (this.grab?.hand === hand) {
       this.grab.obj.root.position.x = p.x - this.grab.offset.x;
       this.grab.obj.root.position.y = p.y - this.grab.offset.y;
@@ -175,6 +180,38 @@ export class Stage {
     this.hover?.setState("idle");
     this.hover = obj;
     obj?.setState("hover");
+  }
+
+  /**
+   * Point de surface sous la souris (coordonnées du navigateur), exprimé dans le repère de l'objet touché.
+   * Sert à poser une annotation. Ignore les objets qui n'en acceptent pas.
+   */
+  pickSurface(clientX: number, clientY: number): { obj: SceneObject; point: [number, number, number] } | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1)), this.camera);
+    const owners = new Map<THREE.Object3D, SceneObject>();
+    const meshes: THREE.Object3D[] = [];
+    for (const o of this.objects) {
+      if (!o.annotatable) continue;
+      o.root.updateWorldMatrix(true, true);
+      o.root.traverse((n) => {
+        if ((n as THREE.Mesh).isMesh) {
+          owners.set(n, o);
+          meshes.push(n);
+        }
+      });
+    }
+    const hit = this.ray.intersectObjects(meshes, false)[0];
+    const obj = hit && owners.get(hit.object);
+    if (!hit || !obj) return null;
+    const p = obj.root.worldToLocal(hit.point.clone());
+    return { obj, point: [p.x, p.y, p.z] };
+  }
+
+  /** Étiquette sous la souris, pour la supprimer. */
+  pickNote(clientX: number, clientY: number): string | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return this.annotations.pickAt((clientX - r.left) / r.width, (clientY - r.top) / r.height);
   }
 
   // ---- saisie à une main --------------------------------------------------------------------
@@ -300,6 +337,7 @@ export class Stage {
 
   render(): void {
     for (const o of this.objects) if (o.spins && !this.touched.has(o.id)) applySpin(o.root.quaternion, 0.008);
+    this.annotations.update();
     this.renderer.render(this.scene, this.camera);
   }
 }
